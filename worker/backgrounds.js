@@ -256,10 +256,16 @@ function caption(text){
 }
 // Widths of the four layers; the last is the full photo.
 // Milliseconds per row for the three blocky layers (a quarter of the first speed).
-var LV=[16,64,256,2000],MS=[280,88,28];
+// Phones show every row of a tall photo, so there each layer is capped at
+// PHONE_MS (about 6s in all) instead of ~30s.
+var LV=[16,64,256,2000],MS=[280,88,28],PHONE_MS=1500;
 function dial(ph,tint){
- var reduce=matchMedia("(prefers-reduced-motion: reduce)").matches,level=0,t0=0;
- var layers=LV.map(function(w,i){
+ var reduce=matchMedia("(prefers-reduced-motion: reduce)").matches,level=0,t0=0,phone=matchMedia("(max-width:600px)").matches;
+ // The full layer is only as wide as the screen needs (cover-scaled, at the
+ // screen's pixel density), from 1200px up to 2000px.
+ var need=Math.ceil(ph.w*Math.max(innerWidth/ph.w,innerHeight/ph.h)*(devicePixelRatio||1)/200)*200;
+ var lv=LV.slice();lv[3]=Math.max(1200,Math.min(2000,need));
+ var layers=lv.map(function(w,i){
   var d=document.createElement("div"),im=new Image(),u=src(ph.u,"width="+w+",quality="+(i<3?60:82));
   d.className="bg-layer"+(i<3?" blocky":"");d.style.zIndex=i-5;d.style.backgroundImage='url("'+u+'")';
   R.appendChild(d);im.src=u;return{el:d,im:im,rows:Math.round(Math.min(w,ph.w)*ph.h/ph.w)}});
@@ -290,7 +296,7 @@ function dial(ph,tint){
   if(!t0)t0=now;
   var W=innerWidth,H=innerHeight,sc=Math.max(W/ph.w,H/ph.h),ih=ph.h*sc,top=(H-ih)/2,rh=ih/l.rows;
   var first=Math.max(0,Math.floor(-top/rh)),n=Math.max(1,Math.min(l.rows,Math.ceil((H-top)/rh))-first);
-  var dur=level<3?n*MS[level]:4800,f=Math.min(1,(now-t0)/dur);
+  var dur=level<3?n*MS[level]:4800;if(phone)dur=Math.min(dur,PHONE_MS);var f=Math.min(1,(now-t0)/dur);
   // Lower layers: whole rows of their own pixels. The full photo: a smooth sweep.
   var y=level<3?top+(first+Math.min(n,Math.floor(f*n)+1))*rh:f*H;
   clip(level,Math.max(0,Math.round(H-y))+"px");
