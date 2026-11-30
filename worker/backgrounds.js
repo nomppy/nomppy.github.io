@@ -161,7 +161,8 @@ const FROST = [
   // Solid panes in the background colour (--bg-tint), no blur, a little see-
   // through so the photo is still there. --frost (set per photo by the
   // picker) only thickens them over dark photos; they never drop below 82%.
-  // Hovering a pane fades it to 25% to look at the photo; leaving brings it back.
+  // With a mouse, panes rest at 25% so the photo shows, and go back to this
+  // solid level on hover; leaving fades them again. Touch screens stay solid.
   "background-color:color-mix(in srgb,var(--bg-tint) max(82%,var(--frost,50%)),transparent)",
   "transition:background-color .35s ease",
   "border-radius:0",
@@ -192,7 +193,7 @@ export const STATIC_CSS = [
   `${P} .photos-page h2{font-family:${MONO};text-transform:uppercase;letter-spacing:.14em;font-size:1rem}`,
   `${P} .bg-caption{font-family:${MONO};font-style:normal;font-weight:700;text-transform:uppercase;letter-spacing:.3em;font-size:clamp(.9rem,3vw,1.45rem)}`,
   `@media(max-width:600px){${P} :is(${PANELS},.site-nav){border-top-width:7px;box-shadow:5px 5px 0 #111}}`,
-  `@media(hover:hover){${P} :is(${PANELS},.site-nav):hover{background-color:color-mix(in srgb,var(--bg-tint) 25%,transparent)}}`,
+  `@media(hover:hover){${P} :is(${PANELS},.site-nav){background-color:color-mix(in srgb,var(--bg-tint) 25%,transparent)}${P} :is(${PANELS},.site-nav):hover{background-color:color-mix(in srgb,var(--bg-tint) max(82%,var(--frost,50%)),transparent)}}`,
   `@media(prefers-reduced-motion:reduce){${P} :is(${PANELS},.site-nav){transition:none}}`,
   // The nav: one pane around all the links.
   `${P} .site-nav{${FROST};width:fit-content;margin:14px auto!important;padding:.55rem .4rem!important;box-sizing:border-box}`,
