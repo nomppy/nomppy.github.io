@@ -19,7 +19,7 @@
   "triggers": { "crons": ["7 17 * * *", "23 */3 * * *"] },
   "vars": {
     "SITE_URL": "https://sunken.fyi",
-    "PUBLISH_EVERY_DAYS": "2",
+    "PUBLISH_EVERY_DAYS": "1",
     "IG_USER_ID": "17841475574208034",
     "GRAPH_VERSION": "v25.0",
     "LETTERBOXD_USER": "sunkht",
@@ -40,7 +40,7 @@
     "d1_databases": [{ "binding": "DB", "database_name": "sunken-photos-preview", "database_id": "78934a4c-766e-434b-9899-4448d46854a1" }],
     "vars": {
       "SITE_URL": "https://sunken.fyi",
-      "PUBLISH_EVERY_DAYS": "2",
+      "PUBLISH_EVERY_DAYS": "1",
       "IG_USER_ID": "",
       "GRAPH_VERSION": "v25.0",
       "LETTERBOXD_USER": "sunkht",
