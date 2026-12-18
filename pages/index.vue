@@ -13,7 +13,7 @@
     <div class="top">
       <div class="intro">
         <ContentDoc :head="false" class="nuxt-content" />
-        <p class="friend-line"><a href="/friend">Click here</a> to see a person that I like, or scroll down for not-people things.</p>
+        <p class="friend-line"><a href="/friend">Click here</a> to see a person who I like, or scroll down for not-people things.</p>
         <p class="admonymous-line">Feel free to share any thoughts (for this website or for me) in my <a href="https://www.admonymous.co/sunk">Admonymous</a>.</p>
       </div>
     </div>

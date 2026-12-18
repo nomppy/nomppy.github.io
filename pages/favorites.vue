@@ -7,6 +7,8 @@
       Since I always ask people what their favorite XXX is and then blank on my own
       </p>
 
+      <p>You might also be interested in <a href="https://sunkht.substack.com/p/my-influences">my influences</a>.</p>
+
       <p>(last updated 2025.11.04)</p>
     </div>
 
