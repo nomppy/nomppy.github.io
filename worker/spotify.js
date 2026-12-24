@@ -142,40 +142,48 @@ async function ownedPlaylists(env, at) {
   return owned;
 }
 
-// When a playlist was started: the earliest "added" date among its first 50
-// songs. Spotify has no creation date, and the library order is not reliable.
-async function startedAt(p, at) {
-  const page = await api(`/playlists/${p.id}/items?limit=50&offset=0&fields=items(added_at)`, at);
-  const times = (page.items || []).map((e) => Date.parse(e.added_at || "")).filter(Number.isFinite);
-  return times.length ? Math.min(...times) : null;
-}
-
 const STARTS_KEY = "spotify-starts";
-const STARTS_PER_RUN = 20; // keeps each refresh well under Cloudflare's subrequest limit
+const PAGES_PER_RUN = 20; // keeps each refresh well under Cloudflare's subrequest limit
+const PAGE_SIZE = 50;
 const RECENT_MS = 21 * 86_400_000; // "currently building" = started in the last 3 weeks
 const MAX_SHOWN = 3;
+const HIDDEN = new Set(["inbox"]); // never shown on the home page (lower case)
 
-// Start dates are remembered per playlist, so each refresh only looks up
-// playlists it hasn't seen before (or that went from empty to non-empty).
-async function knownStarts(env, owned, at) {
+// Spotify gives no creation date, so a playlist's start is the earliest "added"
+// date among all its songs. Songs can be reordered, so every page is read once.
+// The result is remembered per playlist: { startedAt, scanned, full }, where
+// `scanned` is how many songs were read so far and `full` means all of them.
+// The earliest date ever seen is kept, so removing old songs changes nothing.
+export async function knownStarts(env, owned, at) {
   const saved = (await kvGet(env, STARTS_KEY))?.value || {};
   const starts = {};
-  const todo = [];
-  for (const p of owned) {
-    const prev = saved[p.id];
-    if (prev && (prev.startedAt !== null || totalOf(p) === 0)) starts[p.id] = prev;
-    else if (totalOf(p) > 0) todo.push(p);
-    else starts[p.id] = { startedAt: null };
-  }
-  for (const p of todo.slice(0, STARTS_PER_RUN)) {
+  for (const p of owned) starts[p.id] = saved[p.id] || { startedAt: null };
+  // Playlists without a date first, then the newest: those decide what is shown.
+  const todo = owned
+    .filter((p) => totalOf(p) > 0 && !starts[p.id].full)
+    .sort((a, b) => (starts[b.id].startedAt ?? Infinity) - (starts[a.id].startedAt ?? Infinity) || 0);
+  let pages = PAGES_PER_RUN;
+  for (const p of todo) {
+    let { startedAt, scanned = 0, full = false } = starts[p.id];
     try {
-      starts[p.id] = { startedAt: await startedAt(p, at) };
+      while (!full && pages > 0) {
+        pages--;
+        const page = await api(`/playlists/${p.id}/items?limit=${PAGE_SIZE}&offset=${scanned}&fields=items(added_at)`, at);
+        for (const e of page.items || []) {
+          const t = Date.parse(e.added_at || "");
+          if (Number.isFinite(t)) startedAt = Math.min(startedAt ?? t, t);
+        }
+        scanned += PAGE_SIZE;
+        full = scanned >= totalOf(p);
+      }
     } catch {
-      // try again next refresh
+      // carry on from here next refresh
     }
+    starts[p.id] = { startedAt, scanned, full };
+    if (pages <= 0) break;
   }
   await kvPut(env, STARTS_KEY, starts);
-  return { starts, complete: todo.length <= STARTS_PER_RUN };
+  return { starts, complete: todo.every((p) => starts[p.id].full) };
 }
 
 export function choosePlaylists(owned, starts, now = Date.now()) {
@@ -185,7 +193,8 @@ export function choosePlaylists(owned, starts, now = Date.now()) {
     .sort((a, b) => a.startedAt - b.startedAt);
   // Number = position in the order you started them (first playlist = #1).
   dated.forEach((d, i) => (d.number = i + 1));
-  const newestFirst = [...dated].reverse();
+  // Hidden playlists still count, so the other numbers don't shift.
+  const newestFirst = dated.filter((d) => !HIDDEN.has((d.p.name || "").trim().toLowerCase())).reverse();
   const recent = newestFirst.filter((d) => now - d.startedAt <= RECENT_MS).slice(0, MAX_SHOWN);
   if (recent.length) return { mode: "building", picks: recent.reverse() };
   return { mode: "latest", picks: newestFirst.slice(0, 2).reverse() };

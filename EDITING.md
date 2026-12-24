@@ -37,7 +37,7 @@ is the `elsewhere` list near the top of `pages/index.vue`.
 ## Feeds that update themselves
 
 Every 3 hours the site refreshes Letterboxd (films rated 4+ or hearted), Goodreads
-(currently reading and recently finished, through its public shelf widgets), Spotify (playlists started in the last 3 weeks, up to 3, otherwise the latest 2; numbered in the order you started them)
+(currently reading and recently finished, through its public shelf widgets), Spotify (playlists started in the last 3 weeks, up to 3, otherwise the latest 2; numbered in the order you started them; a start is the date of the earliest song added, and a playlist named "inbox" is never shown)
 and Substack (latest post). A feed that fails is retried about every 10 minutes
 and the last good version stays up meanwhile. Nothing to do. The usernames are in
 `wrangler.jsonc` under `vars`.

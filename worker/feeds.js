@@ -5,7 +5,7 @@ import { playlistNow } from "./spotify.js";
 import { kvGet, kvPut } from "./kv.js";
 
 // Bump when the shape of the feed data changes, so a deploy refreshes it at once.
-const FEEDS_VERSION = 4;
+const FEEDS_VERSION = 5;
 const STALE_AFTER_MS = 3 * 60 * 60 * 1000; // refresh at most every 3 hours on read
 const RETRY_GAP_MS = 10 * 60 * 1000; // don't start another refresh within 10 minutes
 const UA = "sunken.fyi feed reader (+https://sunken.fyi)";
