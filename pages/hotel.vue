@@ -1,29 +1,5 @@
 <template>
   <div class="hotel-page">
-    <section aria-label="Nights">
-      <p v-if="state === 'loading'">one sec, getting the calendar...</p>
-      <p v-else-if="state === 'error'">the calendar didn't load, try again in a bit</p>
-      <template v-else>
-        <div class="months">
-          <div v-for="m in months" :key="m.name">
-            <h2>{{ m.name }}</h2>
-            <div class="cal">
-              <span v-for="(d, i) in 'smtwtfs'" :key="'h' + i" class="dow" aria-hidden="true">{{ d }}</span>
-              <template v-for="(d, i) in m.cells" :key="i">
-                <span v-if="!d || d.past" class="gone">{{ d?.n }}</span>
-                <button
-                  v-else type="button" :disabled="!d.open" :class="{ sel: picked(d.date) }"
-                  :aria-pressed="picked(d.date)" :aria-label="`${nice(d.date)}, ${d.open ? d.open + ' open' : 'full'}`"
-                  @click="pick(d.date)"
-                >{{ d.n }}<small>{{ d.open ? d.open + ' open' : 'full' }}</small></button>
-              </template>
-            </div>
-          </div>
-        </div>
-        <p class="after"><a v-if="shown < 12" href="#later" @click.prevent="shown += 2">later months</a></p>
-      </template>
-    </section>
-
     <header class="center-container intro">
       <h1>crash at my place!</h1>
       <p>i've offered a bunch of friends to stay with me and want to avoid you all clashing</p>
@@ -33,7 +9,7 @@
     </header>
 
     <section v-if="state === 'ready'" aria-label="Ask to stay">
-      <p class="stamp" role="status">{{ first ? `${dots(first)} > ${dots(leave)}` : 'tap your first and last night' }}</p>
+      <p class="stamp" role="status">{{ first ? `${dots(first)} > ${dots(leave)}` : 'tap your first and last night below' }}</p>
       <template v-if="first">
         <p>that's {{ count }} night{{ count > 1 ? 's' : '' }}, you'd get here {{ nice(first) }} and leave {{ nice(leave) }}.</p>
         <p v-if="away">i'm away for {{ away === count ? (count > 1 ? 'those nights' : 'that night') : 'some of those nights' }}, but you're still welcome to stay! i'll give you some instructions.</p>
@@ -56,6 +32,30 @@
         <button type="submit" class="ask" :disabled="!first || sending">{{ sending ? 'asking...' : 'ask to stay' }}</button>
         <p role="status" class="after">{{ message }}</p>
       </form>
+    </section>
+
+    <section aria-label="Nights">
+      <p v-if="state === 'loading'">one sec, getting the calendar...</p>
+      <p v-else-if="state === 'error'">the calendar didn't load, try again in a bit</p>
+      <template v-else>
+        <div class="months">
+          <div v-for="m in months" :key="m.name">
+            <h2>{{ m.name }}</h2>
+            <div class="cal">
+              <span v-for="(d, i) in 'smtwtfs'" :key="'h' + i" class="dow" aria-hidden="true">{{ d }}</span>
+              <template v-for="(d, i) in m.cells" :key="i">
+                <span v-if="!d || d.past" class="gone">{{ d?.n }}</span>
+                <button
+                  v-else type="button" :disabled="!d.open" :class="{ sel: picked(d.date) }"
+                  :aria-pressed="picked(d.date)" :aria-label="`${nice(d.date)}, ${d.open ? d.open + ' open' : 'full'}`"
+                  @click="pick(d.date)"
+                >{{ d.n }}<small>{{ d.open ? d.open + ' open' : 'full' }}</small></button>
+              </template>
+            </div>
+          </div>
+        </div>
+        <p class="after"><a v-if="shown < 12" href="#later" @click.prevent="shown += 2">later months</a></p>
+      </template>
     </section>
   </div>
 </template>
