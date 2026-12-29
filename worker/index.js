@@ -4,6 +4,7 @@
 //   /feed-api/lately              home page "lately" feeds (feeds.js)
 //   /spotify/*                    one-time Spotify connection (spotify.js)
 //   /admin, /admin-api/*          editing page (admin.js)
+//   /hotel-api/*                  calendar and requests for /hotel (hotel.js)
 //   /bg/img-*.jpg                 background photos (backgrounds.js)
 //   /friend                       a random friend's website
 //   /<name>                       short links
@@ -15,6 +16,7 @@ import { handlePhotos, scheduled as photoSchedule, syncInstagram } from "./photo
 import { handleFeeds, refreshFeeds } from "./feeds.js";
 import { handleSpotify } from "./spotify.js";
 import { handleAdmin } from "./admin.js";
+import { handleHotel } from "./hotel.js";
 import { getLists } from "./lists.js";
 import { serveBackground, withBackground } from "./backgrounds.js";
 
@@ -75,6 +77,7 @@ export default {
       (await handleFeeds(request, env, ctx)) ||
       (await handleSpotify(request, env)) ||
       (await handleAdmin(request, env)) ||
+      (await handleHotel(request, env)) ||
       (await serveBackground(request, env));
     if (handled) return handled;
 

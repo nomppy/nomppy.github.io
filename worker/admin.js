@@ -6,6 +6,7 @@ import {
   getBackgroundSettings, saveBackgroundSettings, validateBackgrounds, validateModes, storeBackgroundImage, deleteBackgroundImage,
 } from "./backgrounds.js";
 import { refreshFeeds } from "./feeds.js";
+import { handleHotelAdmin } from "./hotel.js";
 import { kvGet } from "./kv.js";
 import { parseDateInput } from "./dates.js";
 import { jpegSize } from "./jpeg.js";
@@ -45,6 +46,9 @@ export async function handleAdmin(request, env) {
   if (!pathname.startsWith("/admin-api/")) return null;
   if (!(await authorized(request, env))) return json({ error: "That password isn't right." }, 401);
   const route = `${request.method} ${pathname.replace(/\/$/, "")}`;
+
+  const hotel = await handleHotelAdmin(route, request, env);
+  if (hotel) return hotel;
 
   // --- short links and friends
   if (route === "GET /admin-api/lists") {

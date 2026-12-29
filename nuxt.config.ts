@@ -68,7 +68,7 @@ export default defineNuxtConfig({
 
   nitro: {
     prerender: {
-      routes: ['/sitemap.xml'],
+      routes: ['/sitemap.xml', '/hotel'], // nothing links to /hotel, so it has to be listed
     }
   },
 })

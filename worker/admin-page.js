@@ -94,6 +94,11 @@ export const PAGE = /* html */ `<!doctype html>
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: .8rem; display: grid; gap: .5rem; align-content: start; }
   input[type=color] { width: 5rem; height: 2.6rem; padding: .2rem; cursor: pointer; }
 
+  /* hotel */
+  .stays { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
+  .stays .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .stays .clash { color: var(--danger); font-weight: 600; }
+
   #lock { margin-top: 2rem; display: grid; gap: .75rem; max-width: 22rem; }
   .check { display: flex; gap: .5rem; align-items: center; font-size: .9rem; color: var(--muted); }
   .check input { width: auto; }
@@ -125,6 +130,7 @@ export const PAGE = /* html */ `<!doctype html>
       <button role="tab" data-tab="friends">Friends</button>
       <button role="tab" data-tab="backgrounds">Backgrounds</button>
       <button role="tab" data-tab="feeds">Feeds</button>
+      <button role="tab" data-tab="hotel">Hotel</button>
     </nav>
 
     <!-- PHOTOS -->
@@ -227,6 +233,24 @@ export const PAGE = /* html */ `<!doctype html>
       <pre class="feed" id="feed-summary"></pre>
     </section>
 
+    <!-- HOTEL -->
+    <section data-panel="hotel" hidden>
+      <p class="status" id="hotel-status" role="status"></p>
+      <h2>requests</h2>
+      <p class="hint">A request holds nothing until you approve it. The site doesn't message anyone, so text your friend your answer.</p>
+      <div class="stays" id="hotel-requests"></div>
+      <h2>confirmed</h2>
+      <div class="stays" id="hotel-confirmed"></div>
+      <h2>when you're away</h2>
+      <p class="hint">Friends see these nights as "closed", without a reason.</p>
+      <ul class="rows" id="hotel-away"></ul>
+      <form class="toolbar" id="add-away">
+        <div><label for="away-first">First night away</label><input id="away-first" type="date" required></div>
+        <div><label for="away-last">Last night away</label><input id="away-last" type="date" required></div>
+        <button type="submit">Mark away</button>
+      </form>
+    </section>
+
     <button id="signout" class="quiet" type="button" style="margin-top:3rem">Sign out on this device</button>
   </div>
 </main>
@@ -259,7 +283,7 @@ export const PAGE = /* html */ `<!doctype html>
     document.querySelectorAll("nav.tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
     document.querySelectorAll("[data-panel]").forEach((p) => (p.hidden = p.dataset.panel !== tab));
     try { sessionStorage.setItem("sunken-admin-tab", tab); } catch {}
-    ({ photos: loadPhotos, links: loadLists, friends: loadLists, backgrounds: loadBgs, feeds: loadFeeds })[tab]();
+    ({ photos: loadPhotos, links: loadLists, friends: loadLists, backgrounds: loadBgs, feeds: loadFeeds, hotel: loadHotel })[tab]();
   }
   document.querySelectorAll("nav.tabs button").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab)));
 
@@ -400,6 +424,56 @@ export const PAGE = /* html */ `<!doctype html>
     }
     status("upload-status", "Added " + done + " photo" + (done === 1 ? "" : "s") + " to the queue.", "ok");
     $("upload").reset(); loadPhotos();
+  });
+
+  // ---------- hotel
+  const niceDay = (d) => new Date(d + "T00:00:00Z").toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const nightsText = (r) => (r.first === r.last ? "Night of " + niceDay(r.first) : "Nights of " + niceDay(r.first) + " to " + niceDay(r.last));
+  const overlap = (a, b) => a.first <= b.last && b.first <= a.last;
+
+  async function hotelCall(method, path, body, done) {
+    try { renderHotel(await api(method, "/admin-api/hotel" + path, body)); status("hotel-status", done || "", "ok"); return true; }
+    catch (e) { fail("hotel-status")(e); return false; }
+  }
+  const loadHotel = () => hotelCall("GET", "");
+
+  function stayCard(s, h) {
+    const card = el("div", { className: "card" }, el("strong", { textContent: s.name }));
+    card.append(el("span", { textContent: h.spots.find((x) => x.id === s.spot)?.name || s.spot }), el("span", { textContent: nightsText(s) }));
+    if (s.note) card.append(el("span", { className: "note", textContent: s.note }));
+    const others = h.stays.filter((o) => o.id !== s.id && o.approved && overlap(o, s));
+    const sameSpot = others.some((o) => o.spot === s.spot), away = h.away.some((a) => overlap(a, s));
+    for (const o of others) card.append(el("span", { className: "clash", textContent: "Overlaps " + o.name + (o.spot === s.spot ? " in the same spot" : " in a different spot") }));
+    if (away) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights" }));
+    const foot = el("div", {});
+    if (!s.approved) {
+      const yes = el("button", { type: "button", textContent: "Approve", disabled: sameSpot || away });
+      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", undefined, "Approved. Text " + s.name + " to confirm."));
+      foot.append(yes);
+    }
+    const no = el("button", { type: "button", className: "quiet", textContent: s.approved ? "Cancel stay" : "Decline" });
+    no.addEventListener("click", () => {
+      if (confirm((s.approved ? "Cancel the stay of " : "Decline the request from ") + s.name + "? This deletes it.")) hotelCall("DELETE", "/stays/" + s.id, undefined, "Removed. Text " + s.name + " to say so.");
+    });
+    foot.append(no); card.append(foot);
+    return card;
+  }
+
+  function renderHotel(h) {
+    for (const [id, approved, none] of [["hotel-requests", false, "No open requests."], ["hotel-confirmed", true, "Nobody yet."]]) {
+      const list = h.stays.filter((s) => s.approved === approved);
+      $(id).replaceChildren(...(list.length ? list.map((s) => stayCard(s, h)) : [el("p", { className: "hint", textContent: none })]));
+    }
+    $("hotel-away").replaceChildren(...h.away.map((a) => {
+      const del = el("button", { className: "quiet", type: "button", textContent: "Delete" });
+      del.addEventListener("click", () => hotelCall("DELETE", "/away/" + a.id, undefined, "Those nights are open again."));
+      return el("li", {}, el("span", { className: "key", textContent: "Away" }), el("span", { className: "val", style: "white-space:normal", textContent: nightsText(a) }), del);
+    }));
+    $("away-first").min = $("away-last").min = h.today;
+  }
+  $("add-away").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (await hotelCall("POST", "/away", { first: $("away-first").value, last: $("away-last").value }, "Marked away.")) $("add-away").reset();
   });
 
   // ---------- links and friends

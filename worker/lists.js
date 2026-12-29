@@ -6,7 +6,7 @@ import { kvGet, kvPut } from "./kv.js";
 
 // Paths the site already uses, so they can't become short links.
 export const RESERVED = new Set([
-  "admin", "admin-api", "api", "cdn-cgi", "drafts", "favorites", "feed-api", "friend",
+  "admin", "admin-api", "api", "cdn-cgi", "drafts", "favorites", "feed-api", "friend", "hotel", "hotel-api",
   "news", "photo-api", "photos", "posts", "spotify", "_nuxt", "robots.txt", "sitemap.xml",
   "favicon.ico", "rss.xml", "feed.xml",
 ]);
