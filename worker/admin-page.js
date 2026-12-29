@@ -546,8 +546,8 @@ export const PAGE = /* html */ `<!doctype html>
     const months = [];
     for (let i = 0; i < hotel.months; i++) {
       const start = new Date(Date.UTC(y, m - 1 + i, 1)), days = new Date(Date.UTC(y, m + i, 0)).getUTCDate();
-      const grid = el("div", { className: "hcal" }, ...[..."SMTWTFS"].map((d) => el("span", { textContent: d })));
-      for (let b = 0; b < start.getUTCDay(); b++) grid.append(el("span"));
+      const grid = el("div", { className: "hcal" }, ...[..."MTWTFSS"].map((d) => el("span", { textContent: d })));
+      for (let b = 0; b < (start.getUTCDay() + 6) % 7; b++) grid.append(el("span"));
       for (let n = 1; n <= days; n++) {
         const d = start.toISOString().slice(0, 8) + String(n).padStart(2, "0");
         if (d < h.today) { grid.append(el("span", { textContent: n })); continue; }

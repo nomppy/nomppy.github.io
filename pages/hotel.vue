@@ -50,7 +50,7 @@
           <div v-for="m in months" :key="m.name">
             <h2>{{ m.name }}</h2>
             <div class="cal">
-              <span v-for="(d, i) in 'smtwtfs'" :key="'h' + i" class="dow" aria-hidden="true">{{ d }}</span>
+              <span v-for="(d, i) in 'mtwtfss'" :key="'h' + i" class="dow" aria-hidden="true">{{ d }}</span>
               <template v-for="(d, i) in m.cells" :key="i">
                 <span v-if="!d || d.past" class="gone">{{ d?.n }}</span>
                 <button
@@ -127,7 +127,7 @@ const months = computed(() => {
   return Array.from({ length: shown.value }, (_, i) => {
     const start = new Date(Date.UTC(y, m - 1 + i, 1))
     const end = new Date(Date.UTC(y, m + i, 0)).toISOString().slice(0, 10)
-    const cells = Array(start.getUTCDay()).fill(null)
+    const cells = Array((start.getUTCDay() + 6) % 7).fill(null)
     for (const date of eachNight(start.toISOString().slice(0, 10), end)) {
       cells.push({ n: +date.slice(8), date, past: date < cal.value.today, open: open(date), label: open(date) ? 'open' : 'not open' })
     }
