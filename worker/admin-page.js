@@ -478,6 +478,7 @@ export const PAGE = /* html */ `<!doctype html>
     const spotName = (id) => h.spots.find((x) => x.id === id)?.name || id;
     const card = el("div", { className: "card" }, el("strong", { textContent: s.name }));
     if (s.contact) card.append(el("span", { className: "note", textContent: s.contact })); // only on requests from when the form asked for it
+    if (s.email) card.append(el("span", { className: "note", textContent: s.email }));
     card.append(el("span", { textContent: nightsText(s) }));
     if (s.note) card.append(el("span", { className: "note", textContent: s.note }));
     const others = h.stays.filter((o) => o.id !== s.id && o.approved && overlap(o, s));
@@ -498,9 +499,10 @@ export const PAGE = /* html */ `<!doctype html>
     const foot = el("div", {});
     if (!s.approved) {
       const yes = el("button", { type: "button", textContent: "Approve", disabled: s.full || boxes.every((b) => b.disabled) });
-      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved. Text " + s.name + " to confirm."));
+      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved. Text " + s.name + " to confirm" + (s.invite ? ", or send the calendar invite from the card below." : ".")));
       foot.append(yes);
     }
+    if (s.approved && s.invite) foot.append(el("a", { href: s.invite, target: "_blank", rel: "noopener", textContent: "Send calendar invite" }));
     const no = el("button", { type: "button", className: "quiet", textContent: s.approved ? "Cancel stay" : "Decline" });
     no.addEventListener("click", () => {
       if (confirm((s.approved ? "Cancel the stay of " : "Decline the request from ") + s.name + "? This deletes it.")) hotelCall("DELETE", "/stays/" + s.id, undefined, "Removed. Text " + s.name + " to say so.");

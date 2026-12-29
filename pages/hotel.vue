@@ -32,6 +32,7 @@
           </div>
         </fieldset>
         <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know (optional)"></textarea></label></p>
+        <p><label>send a calendar invite to <input v-model="email" type="email" maxlength="200" autocomplete="email" placeholder="your email (optional)"></label></p>
         <input v-model="website" class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       </form>
     </section>
@@ -78,6 +79,7 @@ const last = ref('')
 const chosen = ref([]) // every spot they ticked
 const name = ref('')
 const note = ref('')
+const email = ref('')
 const website = ref('')
 const message = ref('')
 const sending = ref(false)
@@ -160,7 +162,7 @@ async function send() {
     const res = await fetch('/hotel-api/requests', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, note: note.value, website: website.value }),
+      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, note: note.value, email: email.value, website: website.value }),
     })
     const out = await res.json()
     if (!res.ok) throw new Error(out.error)

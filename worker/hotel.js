@@ -25,6 +25,7 @@ const MAX_PENDING = 100;
 const ALERT_KEY = "hotel-alert"; // { to, error }: where alerts go, and why the last one failed
 const PHOTOS_KEY = "hotel-photos"; // { spot id: [photo ids] }; the files are in R2 under hotel/
 const MAX_PHOTOS = 6; // per spot
+const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 const FEED_KEY = "hotel-feed"; // the secret part of the calendar feed address
 const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
@@ -47,10 +48,13 @@ async function ensureTables(env) {
   if (tablesReady) return;
   await env.DB.batch([
     env.DB.prepare(
-      "CREATE TABLE IF NOT EXISTS hotel_stays (id TEXT PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', spot TEXT NOT NULL, first_night TEXT NOT NULL, last_night TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS hotel_stays (id TEXT PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', spot TEXT NOT NULL, first_night TEXT NOT NULL, last_night TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, email TEXT NOT NULL DEFAULT '')",
     ),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_nights (night TEXT PRIMARY KEY, spots INTEGER NOT NULL, away INTEGER NOT NULL DEFAULT 0)"),
   ]);
+  // Tables from before the form asked for an email.
+  const { results } = await env.DB.prepare("PRAGMA table_info(hotel_stays)").all();
+  if (!results.some((c) => c.name === "email")) await env.DB.prepare("ALTER TABLE hotel_stays ADD COLUMN email TEXT NOT NULL DEFAULT ''").run();
   tablesReady = true;
 }
 
@@ -133,6 +137,23 @@ async function spotsWithPhotos(env) {
   return SPOTS.map((s) => ({ ...s, photos: photos[s.id] ?? [] }));
 }
 
+// The day after a night, which is when calendars say an all-day event ends.
+const dayAfter = (d) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10);
+
+// Opens Google Calendar with the stay filled in and the friend as a guest.
+// Google emails them the invite when Kenneth saves it.
+function inviteUrl(r) {
+  if (!r.email) return "";
+  const q = new URLSearchParams({
+    action: "TEMPLATE",
+    text: `${r.name} crashing at my place`,
+    dates: `${r.first_night}/${dayAfter(r.last_night)}`.replaceAll("-", ""),
+    add: r.email,
+    trp: "false", // shows as free
+  });
+  return `https://calendar.google.com/calendar/render?${q}`;
+}
+
 // --- calendar feed: approved stays as all-day events that don't show as busy.
 // It has guests' names, so the address holds a secret and only /admin shows it.
 
@@ -162,7 +183,7 @@ function icsFeed(stays) {
     `DTSTAMP:${new Date(r.created_at).toISOString().replace(/[-:]|\.\d+/g, "")}`,
     `DTSTART;VALUE=DATE:${day(r.first_night)}`,
     // The end day is not part of the event, so this covers the last night.
-    `DTEND;VALUE=DATE:${day(new Date(Date.parse(r.last_night) + 86_400_000).toISOString().slice(0, 10))}`,
+    `DTEND;VALUE=DATE:${day(dayAfter(r.last_night))}`,
     `SUMMARY:${icsText(`${r.name} staying over`)}`,
     `DESCRIPTION:${icsText([SPOTS.filter((s) => spotsOf(r).includes(s.id)).map((s) => s.name).join(", "), r.note].filter(Boolean).join("\n"))}`,
     "TRANSP:TRANSPARENT",
@@ -223,6 +244,8 @@ export async function handleHotel(request, env, ctx) {
     const name = String(b?.name ?? "").trim().slice(0, 80);
     const note = String(b?.note ?? "").trim().slice(0, 1000);
     if (!name) return json({ error: "add your name" }, 400);
+    const email = String(b.email ?? "").trim();
+    if (email && (email.length > 200 || !EMAIL.test(email))) return json({ error: "that email doesn't look right" }, 400);
     const spots = readSpots(b.spots);
     if (!spots.length) return json({ error: "pick a spot" }, 400);
     const bad = rangeError(b.first, b.last);
@@ -238,15 +261,16 @@ export async function handleHotel(request, env, ctx) {
       return json({ error: "i have too many requests right now, text me instead" }, 429);
     }
     await env.DB.prepare(
-      "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+      "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at, email) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
     )
-      .bind(crypto.randomUUID(), name, note, spots.join(","), b.first, b.last, Date.now())
+      .bind(crypto.randomUUID(), name, note, spots.join(","), b.first, b.last, Date.now(), email)
       .run();
     const lines = [
       `${name} wants to stay from ${b.first} to ${b.last} (last night).`,
       `Spots: ${SPOTS.filter((s) => spots.includes(s.id)).map((s) => s.name).join(", ")}`,
       note && `Note: ${note}`,
       `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
+      email && `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email })}`,
     ];
     ctx.waitUntil(sendAlert(env, `${name.replace(/\s+/g, " ")} wants to stay`, lines.filter(Boolean).join("\n\n")));
     return json({ ok: true }, 201);
@@ -268,7 +292,7 @@ async function adminView(env) {
     limits,
     away,
     stays: stays.map((r) => ({
-      id: r.id, name: r.name, contact: r.contact, note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      id: r.id, name: r.name, contact: r.contact, email: r.email, invite: inviteUrl(r), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
       full: isFull(r, stays, limits),
     })),
   };
@@ -303,7 +327,7 @@ export async function handleHotelAdmin(route, request, env) {
 
   if (route === "PUT /admin-api/hotel/alert") {
     const to = String((await body(request))?.to ?? "").trim();
-    if (to && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: "That isn't an email address." }, 400);
+    if (to && !EMAIL.test(to)) return json({ error: "That isn't an email address." }, 400);
     await kvPut(env, ALERT_KEY, { to, error: null });
     await sendAlert(env, "hotel alerts work", "You'll get an email like this when someone asks to stay.");
     return json(await adminView(env));
