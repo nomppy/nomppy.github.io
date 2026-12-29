@@ -13,6 +13,8 @@
   // Photo files and the queue. Created automatically on first deploy.
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "sunken-photos" }],
   "d1_databases": [{ "binding": "DB", "database_name": "sunken-photos", "database_id": "b8f1df59-3365-435e-af1b-b3a5d220f01a" }],
+  // Emails Kenneth about new /hotel requests (worker/hotel.js).
+  "send_email": [{ "name": "EMAIL" }],
   // 17:07 UTC (9:07 Pacific): release a queued photo if one is due.
   // Every 3 hours: refresh Letterboxd, Goodreads, Spotify, Substack and pull
   // in any posts made directly on Instagram.

@@ -16,8 +16,8 @@ password your photo Shortcut uses (`UPLOAD_KEY`). The tabs:
   backgrounds. Every posted photo is a background too unless you untick "Use
   as a background" on it in the Photos tab. On a photo, the text sits on
   frosted glass tinted with the photo's own colour.
-- **Hotel**: approve or decline requests to stay at `sunken.fyi/hotel`, and
-  mark the nights you're away (3 spots instead of 2). Anyone can see that
+- **Hotel**: approve or decline requests to stay at `sunken.fyi/hotel`, set
+  where alerts about new requests are emailed, and mark the nights you're away (3 spots instead of 2). Anyone can see that
   page, without names. The
   sleeping spots are the `SPOTS` list in `worker/hotel.js`.
 - **Feeds**: see what Letterboxd, Goodreads, Spotify and Substack last

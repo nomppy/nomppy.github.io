@@ -249,6 +249,13 @@ export const PAGE = /* html */ `<!doctype html>
         <div><label for="away-last">Last night away</label><input id="away-last" type="date" required></div>
         <button type="submit">Mark away</button>
       </form>
+      <h2>email alerts</h2>
+      <p class="hint">Get an email for each new request. Leave it empty for no alerts.</p>
+      <form class="toolbar" id="hotel-alert">
+        <div class="grow"><label for="alert-to">Send alerts to</label><input id="alert-to" type="email" autocomplete="email"></div>
+        <button type="submit">Save and send a test</button>
+      </form>
+      <p class="status" id="alert-status" role="status"></p>
     </section>
 
     <button id="signout" class="quiet" type="button" style="margin-top:3rem">Sign out on this device</button>
@@ -482,8 +489,20 @@ export const PAGE = /* html */ `<!doctype html>
       del.addEventListener("click", () => hotelCall("DELETE", "/away/" + a.id, undefined, "Marked home on those nights."));
       return el("li", {}, el("span", { className: "key", textContent: "Away" }), el("span", { className: "val", style: "white-space:normal", textContent: nightsText(a) }), del);
     }));
+    if (document.activeElement !== $("alert-to")) $("alert-to").value = h.alert.to;
+    if (h.alert.error) status("alert-status", "The last alert failed. " + h.alert.error, "error");
     $("away-first").min = $("away-last").min = h.today;
   }
+  $("hotel-alert").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const to = $("alert-to").value.trim();
+    status("alert-status", to ? "Sending a test…" : "");
+    try {
+      const h = await api("PUT", "/admin-api/hotel/alert", { to });
+      if (!h.alert.error) status("alert-status", to ? "Sent a test to " + to + ". Check that it arrived." : "Alerts are off.", "ok");
+      renderHotel(h);
+    } catch (err) { fail("alert-status")(err); }
+  });
   $("add-away").addEventListener("submit", async (e) => {
     e.preventDefault();
     if (await hotelCall("POST", "/away", { first: $("away-first").value, last: $("away-last").value }, "Marked away.")) $("add-away").reset();

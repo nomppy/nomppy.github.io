@@ -77,7 +77,7 @@ export default {
       (await handleFeeds(request, env, ctx)) ||
       (await handleSpotify(request, env)) ||
       (await handleAdmin(request, env)) ||
-      (await handleHotel(request, env)) ||
+      (await handleHotel(request, env, ctx)) ||
       (await serveBackground(request, env));
     if (handled) return handled;
 

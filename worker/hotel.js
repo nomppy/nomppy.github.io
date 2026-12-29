@@ -5,6 +5,7 @@
 // nights: a stay from first_night to last_night includes both.
 // The spot column holds one or more spot ids, joined by commas: everything the
 // friend ticked while pending, then what Kenneth gave them once approved.
+import { kvGet, kvPut } from "./kv.js";
 
 export const SPOTS = [
   { id: "shikifuton", name: "Shikifuton", about: "the japanese shikifuton (firm)" },
@@ -16,6 +17,8 @@ export const SPOTS = [
 const HOME_SPOTS = 2;
 const MAX_NIGHTS = 60;
 const MAX_PENDING = 100;
+const ALERT_KEY = "hotel-alert"; // { to, error }: where alerts go, and why the last one failed
+const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), {
@@ -91,6 +94,32 @@ function isFull(stay, stays, away, count = 1) {
   return false;
 }
 
+// --- email alerts
+
+const ALERT_PROBLEMS = {
+  E_SENDER_DOMAIN_NOT_AVAILABLE: "sunken.fyi isn't set up for sending in Cloudflare yet.",
+  E_SENDER_DOMAIN_NOT_CONFIGURED: "sunken.fyi isn't set up for sending in Cloudflare yet.",
+  E_EMAIL_SENDING_NOT_READY: "Cloudflare is still setting up sunken.fyi for sending. Try again in a few minutes.",
+  E_RECIPIENT_NOT_ALLOWED: "Cloudflare hasn't verified this address yet.",
+  E_RECIPIENT_PLAN_RESTRICTED: "Cloudflare hasn't verified this address yet.",
+};
+
+// Sends to the address saved in /admin and keeps the outcome, so a failure
+// shows up there. Never throws: a request must go through without its alert.
+async function sendAlert(env, subject, text) {
+  const to = (await kvGet(env, ALERT_KEY))?.value?.to;
+  if (!to) return;
+  let error = null;
+  try {
+    if (!env.EMAIL) throw new Error("email isn't set up here.");
+    await env.EMAIL.send({ to, from: ALERT_FROM, subject, text });
+  } catch (e) {
+    error = ALERT_PROBLEMS[e.code] || `Couldn't send: ${e.code || e.message}`;
+    console.error("hotel alert", e.code, e.message);
+  }
+  await kvPut(env, ALERT_KEY, { to, error });
+}
+
 // --- what friends use
 
 async function upcoming(env) {
@@ -102,7 +131,7 @@ async function upcoming(env) {
   return { stays: stays.results, away: away.results };
 }
 
-export async function handleHotel(request, env) {
+export async function handleHotel(request, env, ctx) {
   const { pathname } = new URL(request.url);
   if (!pathname.startsWith("/hotel-api/")) return null;
   await ensureTables(env);
@@ -147,6 +176,14 @@ export async function handleHotel(request, env) {
     )
       .bind(crypto.randomUUID(), name, contact, note, spots.join(","), b.first, b.last, Date.now())
       .run();
+    const lines = [
+      `${name} wants to stay from ${b.first} to ${b.last} (last night).`,
+      `Spots: ${SPOTS.filter((s) => spots.includes(s.id)).map((s) => s.name).join(", ")}`,
+      `Contact: ${contact}`,
+      note && `Note: ${note}`,
+      `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
+    ];
+    ctx.waitUntil(sendAlert(env, `${name.replace(/\s+/g, " ")} wants to stay`, lines.filter(Boolean).join("\n\n")));
     return json({ ok: true }, 201);
   }
 
@@ -160,6 +197,7 @@ async function adminView(env) {
   return {
     today: today(),
     spots: SPOTS,
+    alert: (await kvGet(env, ALERT_KEY))?.value ?? { to: "", error: null },
     away: away.map((r) => ({ id: r.id, first: r.first_night, last: r.last_night })),
     stays: stays.map((r) => ({
       id: r.id, name: r.name, contact: r.contact, note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
@@ -182,6 +220,14 @@ export async function handleHotelAdmin(route, request, env) {
       .bind(crypto.randomUUID(), b.first, b.last)
       .run();
     return json(await adminView(env), 201);
+  }
+
+  if (route === "PUT /admin-api/hotel/alert") {
+    const to = String((await body(request))?.to ?? "").trim();
+    if (to && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: "That isn't an email address." }, 400);
+    await kvPut(env, ALERT_KEY, { to, error: null });
+    await sendAlert(env, "hotel alerts work", "You'll get an email like this when someone asks to stay.");
+    return json(await adminView(env));
   }
 
   const m = route.match(/^(POST|DELETE) \/admin-api\/hotel\/(away|stays)\/([0-9a-f-]{36})(\/approve)?$/);
