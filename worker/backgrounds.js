@@ -153,8 +153,8 @@ export async function pageData(env, rand = Math.random) {
 // variables. In photo mode the text sits on panes of the background colour:
 // one of the background colours (--bg-tint), slightly see-through.
 // Text panels: #home (home), .center-container (favorites),
-// .photos-page (photos), plus the side nav as one pane.
-const PANELS = "#home>*,.center-container,.photos-page>*";
+// .photos-page (photos), .hotel-page (hotel), plus the side nav as one pane.
+const PANELS = "#home>*,.center-container,.photos-page>*,.hotel-page>*";
 const P = "html[data-bg=photo]";
 const MONO = `ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace`;
 const FROST = [
@@ -190,7 +190,7 @@ export const STATIC_CSS = [
   // band across the top and a hard offset shadow. Season headings and the
   // photo caption are set in monospace capitals.
   `${P} :is(${PANELS},.site-nav){border:2.5px solid #111;border-top-width:9px;box-shadow:8px 8px 0 #111}`,
-  `${P} .photos-page h2{font-family:${MONO};text-transform:uppercase;letter-spacing:.14em;font-size:1rem}`,
+  `${P} :is(.photos-page,.hotel-page) h2{font-family:${MONO};text-transform:uppercase;letter-spacing:.14em;font-size:1rem}`,
   `${P} .bg-caption{font-family:${MONO};font-style:normal;font-weight:700;text-transform:uppercase;letter-spacing:.3em;font-size:clamp(.9rem,3vw,1.45rem)}`,
   `@media(max-width:600px){${P} :is(${PANELS},.site-nav){border-top-width:7px;box-shadow:5px 5px 0 #111}}`,
   `@media(hover:hover){${P} :is(${PANELS},.site-nav){background-color:color-mix(in srgb,var(--bg-tint) 25%,transparent)}${P} :is(${PANELS},.site-nav):hover{background-color:color-mix(in srgb,var(--bg-tint) max(82%,var(--frost,50%)),transparent)}}`,

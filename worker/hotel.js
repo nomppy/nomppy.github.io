@@ -1,14 +1,17 @@
 // /hotel: friends ask to stay, Kenneth approves on the Hotel tab in /admin.
-//   GET  /hotel-api/calendar   closed nights and taken spots, without names
+//   GET  /hotel-api/calendar   away nights and taken spots, without names
 //   POST /hotel-api/requests   ask for a spot; holds nothing until approved
 // Both are public. Dates are YYYY-MM-DD strings and always name
 // nights: a stay from first_night to last_night includes both.
 
 export const SPOTS = [
-  { id: "shikifuton", name: "Shikifuton", about: "Japanese floor mattress. Firm." },
-  { id: "bench", name: "Long bench", about: "Kind of soft." },
-  { id: "hammock", name: "Hammock", about: "Sleeping bag available." },
+  { id: "shikifuton", name: "Shikifuton", about: "the japanese shikifuton (firm)" },
+  { id: "bench", name: "Long bench", about: "this like long bench thing (kind of soft)" },
+  { id: "hammock", name: "Hammock", about: "a hammock (sleeping bag available)" },
 ];
+// Kenneth sleeps in one of the spots when he's home, so guests get the other
+// two, whichever they pick. When he's away they get all three.
+const HOME_SPOTS = 2;
 const MAX_NIGHTS = 60;
 const MAX_PENDING = 100;
 
@@ -53,6 +56,20 @@ function rangeError(first, last, { max = MAX_NIGHTS } = {}) {
   return null;
 }
 
+const overlaps = (a, b) => a.first_night <= b.last_night && b.first_night <= a.last_night;
+
+// Is any night of this stay already at its limit of approved guests?
+function isFull(stay, stays, away) {
+  const others = stays.filter((o) => o.id !== stay.id && o.status === "approved" && overlaps(o, stay));
+  for (let t = Date.parse(stay.first_night); t <= Date.parse(stay.last_night); t += 86_400_000) {
+    const d = new Date(t).toISOString().slice(0, 10);
+    const night = { first_night: d, last_night: d };
+    const limit = away.some((a) => overlaps(a, night)) ? SPOTS.length : HOME_SPOTS;
+    if (others.filter((o) => overlaps(o, night)).length >= limit) return true;
+  }
+  return false;
+}
+
 // --- what friends use
 
 async function upcoming(env) {
@@ -75,7 +92,8 @@ export async function handleHotel(request, env) {
     return json({
       today: today(),
       spots: SPOTS,
-      closed: away.map((r) => ({ first: r.first_night, last: r.last_night })),
+      homeSpots: HOME_SPOTS,
+      away: away.map((r) => ({ first: r.first_night, last: r.last_night })),
       stays: stays.map((r) => ({ spot: r.spot, first: r.first_night, last: r.last_night, approved: r.status === "approved" })),
     });
   }
@@ -86,19 +104,19 @@ export async function handleHotel(request, env) {
     if (b?.website) return json({ ok: true }, 201);
     const name = String(b?.name ?? "").trim().slice(0, 80);
     const note = String(b?.note ?? "").trim().slice(0, 1000);
-    if (!name) return json({ error: "Add your name." }, 400);
-    if (!SPOTS.some((s) => s.id === b.spot)) return json({ error: "Pick a spot." }, 400);
+    if (!name) return json({ error: "add your name" }, 400);
+    if (!SPOTS.some((s) => s.id === b.spot)) return json({ error: "pick a spot" }, 400);
     const bad = rangeError(b.first, b.last);
     if (bad) return json({ error: bad }, 400);
     if (b.first < today()) return json({ error: "Those nights are in the past." }, 400);
     const { stays, away } = await upcoming(env);
-    const overlaps = (r) => r.first_night <= b.last && b.first <= r.last_night;
-    if (away.some(overlaps)) return json({ error: "Some of those nights are closed. Pick other nights." }, 409);
-    if (stays.some((r) => r.status === "approved" && r.spot === b.spot && overlaps(r))) {
-      return json({ error: "That spot was just taken. Pick another one." }, 409);
+    const want = { first_night: b.first, last_night: b.last };
+    if (isFull(want, stays, away)) return json({ error: "one of those nights just filled up, pick other nights" }, 409);
+    if (stays.some((r) => r.status === "approved" && r.spot === b.spot && overlaps(r, want))) {
+      return json({ error: "someone just took that spot, pick another one" }, 409);
     }
     if (stays.filter((r) => r.status === "pending").length >= MAX_PENDING) {
-      return json({ error: "There are too many open requests. Text Kenneth instead." }, 429);
+      return json({ error: "i have too many requests right now, text me instead" }, 429);
     }
     await env.DB.prepare(
       "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
@@ -121,6 +139,7 @@ async function adminView(env) {
     away: away.map((r) => ({ id: r.id, first: r.first_night, last: r.last_night })),
     stays: stays.map((r) => ({
       id: r.id, name: r.name, note: r.note, spot: r.spot, first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      full: isFull(r, stays, away),
     })),
   };
 }
@@ -148,16 +167,18 @@ export async function handleHotelAdmin(route, request, env) {
     return json(await adminView(env));
   }
   if (m?.[1] === "POST" && m[2] === "stays" && m[4]) {
+    const { stays, away } = await upcoming(env);
+    const stay = stays.find((r) => r.id === m[3]);
+    if (stay && isFull(stay, stays, away)) return json({ error: "Can't approve: one of those nights is already full." }, 409);
     // One statement, so two quick approvals can't both take the same spot.
     const { meta } = await env.DB.prepare(
       `UPDATE hotel_stays SET status = 'approved' WHERE id = ?1
          AND NOT EXISTS (SELECT 1 FROM hotel_stays o WHERE o.id != hotel_stays.id AND o.status = 'approved' AND o.spot = hotel_stays.spot
-           AND o.first_night <= hotel_stays.last_night AND hotel_stays.first_night <= o.last_night)
-         AND NOT EXISTS (SELECT 1 FROM hotel_away a WHERE a.first_night <= hotel_stays.last_night AND hotel_stays.first_night <= a.last_night)`,
+           AND o.first_night <= hotel_stays.last_night AND hotel_stays.first_night <= o.last_night)`,
     )
       .bind(m[3])
       .run();
-    if (!meta.changes) return json({ error: "Can't approve: that spot is taken, you are away, or the request is gone." }, 409);
+    if (!meta.changes) return json({ error: "Can't approve: that spot is taken or the request is gone." }, 409);
     return json(await adminView(env));
   }
 

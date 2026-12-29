@@ -1,45 +1,59 @@
 <template>
-  <div class="center-container hotel">
-    <h1>hotel</h1>
+  <div class="hotel-page">
+    <header class="center-container intro">
+      <h1>hotel!</h1>
+      <p>i've offered a bunch of friends to stay with me and want to avoid you all clashing</p>
+      <p>so pick your nights, tell me where you want to sleep, and i'll text you</p>
+    </header>
 
-    <p v-if="state === 'loading'">Loading the calendar…</p>
-    <p v-else-if="state === 'error'">The calendar didn't load. Reload the page to try again.</p>
-
-    <template v-else>
-      <p>Stay with me! Pick your nights, pick a spot and send a request. It isn't booked until I text you.</p>
-
-      <section>
-        <div class="month">
-          <button type="button" class="step" aria-label="Previous month" :disabled="offset === 0" @click="offset--">&larr;</button>
-          <h2 aria-live="polite">{{ monthName }}</h2>
-          <button type="button" class="step" aria-label="Next month" :disabled="offset === 12" @click="offset++">&rarr;</button>
+    <section aria-label="Nights">
+      <p v-if="state === 'loading'">one sec, getting the calendar...</p>
+      <p v-else-if="state === 'error'">the calendar didn't load, try again in a bit</p>
+      <template v-else>
+        <div class="months">
+          <div v-for="m in months" :key="m.name">
+            <h2>{{ m.name }}</h2>
+            <div class="cal">
+              <span v-for="(d, i) in 'smtwtfs'" :key="'h' + i" class="dow" aria-hidden="true">{{ d }}</span>
+              <template v-for="(d, i) in m.cells" :key="i">
+                <span v-if="!d || d.past" class="gone">{{ d?.n }}</span>
+                <button
+                  v-else type="button" :disabled="!d.open" :class="{ sel: picked(d.date) }"
+                  :aria-pressed="picked(d.date)" :aria-label="`${nice(d.date)}, ${d.open ? d.open + ' open' : 'full'}`"
+                  @click="pick(d.date)"
+                >{{ d.n }}<small>{{ d.open ? d.open + ' open' : 'full' }}</small></button>
+              </template>
+            </div>
+          </div>
         </div>
-        <div class="cal">
-          <span v-for="(d, i) in 'SMTWTFS'" :key="'h' + i" aria-hidden="true">{{ d }}</span>
-          <span v-for="i in lead" :key="'l' + i"></span>
-          <button
-            v-for="d in days" :key="d.date" type="button" :disabled="d.past || !d.open"
-            :class="{ off: d.past || !d.open, part: d.open && d.open < cal.spots.length, sel: first && d.date >= first && d.date <= last }"
-            :aria-pressed="!!first && d.date >= first && d.date <= last" @click="pick(d.date)"
-          >{{ d.n }}<small v-if="!d.past">{{ d.open ? d.open + ' open' : 'closed' }}</small></button>
-        </div>
-        <p class="hint">{{ first ? range : 'Tap your first night, then your last night.' }}</p>
-      </section>
+        <p class="after"><a v-if="shown < 12" href="#later" @click.prevent="shown += 2">later months</a></p>
+      </template>
+    </section>
+
+    <section v-if="state === 'ready'" aria-label="Ask to stay">
+      <p class="stamp" role="status">{{ first ? `${dots(first)} > ${dots(leave)}` : 'tap your first and last night' }}</p>
+      <template v-if="first">
+        <p>that's {{ count }} night{{ count > 1 ? 's' : '' }}, you'd get here {{ nice(first) }} and leave {{ nice(leave) }}.</p>
+        <p v-if="away">i'm away for {{ away === count ? (count > 1 ? 'those nights' : 'that night') : 'some of those nights' }}, but you're still welcome to stay! i'll give you the code and some instructions.</p>
+        <p v-if="spots.every((s) => s.taken)">no one spot is free for that whole stretch though, try fewer nights.</p>
+        <p v-if="shared">heads up, someone else is staying then too.</p>
+      </template>
 
       <form @submit.prevent="send">
-        <h2>where you sleep</h2>
-        <button
-          v-for="s in spots" :key="s.id" type="button" class="spot" :disabled="!first || s.taken"
-          :aria-pressed="spot === s.id" @click="spot = s.id"
-        ><strong>{{ s.name }}</strong><span>{{ s.taken ? 'Taken on these nights.' : s.about }}<template v-if="s.asked && !s.taken"> Someone else has asked for it.</template></span></button>
-        <p v-if="shared" class="warn">Another guest will be here on some of these nights.</p>
-        <label>Your name<input v-model="name" required maxlength="80" autocomplete="name"></label>
-        <label>Anything I should know<textarea v-model="note" rows="2" maxlength="1000"></textarea></label>
+        <p><label>hi, it's <input v-model="name" required maxlength="80" autocomplete="name" placeholder="your name"></label></p>
+        <fieldset>
+          <legend>i want to sleep on</legend>
+          <label v-for="s in spots" :key="s.id" class="spot" :class="{ taken: s.taken }">
+            <input v-model="spot" type="radio" name="spot" :value="s.id" :disabled="s.taken" required>
+            <span><span class="what">{{ s.about }}</span><em v-if="s.taken"> taken</em><em v-else-if="s.asked"> someone else asked for this one too</em></span>
+          </label>
+        </fieldset>
+        <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know"></textarea></label></p>
         <input v-model="website" class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <button type="submit" class="request" :disabled="!first || !spot || sending">{{ sending ? 'Sending…' : 'Send request' }}</button>
-        <p role="status" :class="{ warn: failed }">{{ message }}</p>
+        <button type="submit" class="ask" :disabled="!first || sending">{{ sending ? 'asking...' : 'ask to stay' }}</button>
+        <p role="status" class="after">{{ message }}</p>
       </form>
-    </template>
+    </section>
   </div>
 </template>
 
@@ -50,8 +64,8 @@ import { useSeoMeta } from '#imports'
 useSeoMeta({ title: 'Hotel', description: 'come stay with me' })
 
 const state = ref('loading')
-const cal = ref({ today: '', spots: [], closed: [], stays: [] })
-const offset = ref(0) // months from the current one
+const cal = ref({ today: '2026-01-01', spots: [], homeSpots: 2, away: [], stays: [] })
+const shown = ref(2) // months on screen
 const first = ref('')
 const last = ref('')
 const spot = ref('')
@@ -59,19 +73,11 @@ const name = ref('')
 const note = ref('')
 const website = ref('')
 const message = ref('')
-const failed = ref(false)
 const sending = ref(false)
-
-const api = (method, path, data) =>
-  fetch('/hotel-api/' + path, {
-    method,
-    headers: { 'content-type': 'application/json' },
-    body: data && JSON.stringify(data),
-  })
 
 async function load() {
   try {
-    const res = await api('GET', 'calendar')
+    const res = await fetch('/hotel-api/calendar', { cache: 'no-store' })
     if (!res.ok) throw new Error()
     cal.value = await res.json()
     state.value = 'ready'
@@ -79,30 +85,49 @@ async function load() {
     state.value = 'error'
   }
 }
-
 onMounted(load)
 
+// Dates are YYYY-MM-DD strings, which sort and compare as they are.
 const overlaps = (r, a, b) => r.first <= b && a <= r.last
-const pad = (n) => String(n).padStart(2, '0')
+const addDays = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10)
+const eachNight = (a, b) => {
+  const out = []
+  for (let d = a; d <= b; d = addDays(d, 1)) out.push(d)
+  return out
+}
+const dots = (d) => d.replaceAll('-', '.')
+const nice = (d) =>
+  new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).toLowerCase()
 
-const month = computed(() => {
+const isAway = (d) => cal.value.away.some((r) => overlaps(r, d, d))
+// Kenneth needs one of the spots himself on nights he's home.
+const open = (d) => {
+  const guests = cal.value.stays.filter((s) => s.approved && overlaps(s, d, d)).length
+  return Math.max(0, (isAway(d) ? cal.value.spots.length : cal.value.homeSpots) - guests)
+}
+
+const months = computed(() => {
   const [y, m] = cal.value.today.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1 + offset.value, 1))
-})
-const monthName = computed(() => month.value.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }))
-const lead = computed(() => month.value.getUTCDay())
-const days = computed(() => {
-  const y = month.value.getUTCFullYear(), m = month.value.getUTCMonth()
-  const count = new Date(Date.UTC(y, m + 1, 0)).getUTCDate()
-  return Array.from({ length: count }, (_, i) => {
-    const date = `${y}-${pad(m + 1)}-${pad(i + 1)}`
-    const taken = new Set(cal.value.stays.filter((s) => s.approved && overlaps(s, date, date)).map((s) => s.spot))
-    const closed = cal.value.closed.some((r) => overlaps(r, date, date))
-    return { n: i + 1, date, past: date < cal.value.today, open: closed ? 0 : cal.value.spots.length - taken.size }
+  return Array.from({ length: shown.value }, (_, i) => {
+    const start = new Date(Date.UTC(y, m - 1 + i, 1))
+    const end = new Date(Date.UTC(y, m + i, 0)).toISOString().slice(0, 10)
+    const cells = Array(start.getUTCDay()).fill(null)
+    for (const date of eachNight(start.toISOString().slice(0, 10), end)) {
+      cells.push({ n: +date.slice(8), date, past: date < cal.value.today, open: open(date) })
+    }
+    // Skip the weeks that are already over.
+    while (cells.slice(0, 7).every((c) => !c || c.past)) cells.splice(0, 7)
+    return { name: start.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }), cells }
   })
 })
 
+const picked = (d) => !!first.value && d >= first.value && d <= last.value
+const nights = computed(() => (first.value ? eachNight(first.value, last.value) : []))
+const count = computed(() => nights.value.length)
+const leave = computed(() => (last.value ? addDays(last.value, 1) : ''))
+const away = computed(() => nights.value.filter(isAway).length)
 const during = computed(() => (first.value ? cal.value.stays.filter((s) => overlaps(s, first.value, last.value)) : []))
+const shared = computed(() => during.value.some((s) => s.approved))
 const spots = computed(() =>
   cal.value.spots.map((s) => ({
     ...s,
@@ -110,17 +135,9 @@ const spots = computed(() =>
     asked: during.value.some((x) => !x.approved && x.spot === s.id),
   })),
 )
-const shared = computed(() => during.value.some((s) => s.approved))
-
-const nice = (d) => new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' })
-const range = computed(() => {
-  const next = new Date(Date.parse(last.value) + 86400000).toISOString().slice(0, 10)
-  return `Arrive ${nice(first.value)}, leave ${nice(next)}.`
-})
 
 function pick(date) {
-  const extend = first.value && first.value === last.value && date > first.value &&
-    !cal.value.closed.some((r) => overlaps(r, first.value, date))
+  const extend = first.value && first.value === last.value && date > first.value && eachNight(first.value, date).every(open)
   if (!extend) first.value = date
   last.value = date
   message.value = ''
@@ -129,17 +146,19 @@ function pick(date) {
 
 async function send() {
   sending.value = true
-  failed.value = false
   message.value = ''
   try {
-    const res = await api('POST', 'requests', { first: first.value, last: last.value, spot: spot.value, name: name.value, note: note.value, website: website.value })
+    const res = await fetch('/hotel-api/requests', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ first: first.value, last: last.value, spot: spot.value, name: name.value, note: note.value, website: website.value }),
+    })
     const out = await res.json()
     if (!res.ok) throw new Error(out.error)
-    message.value = "Request sent! It isn't booked until I text you."
+    message.value = "got it! it's not for sure until i text you"
     first.value = last.value = spot.value = note.value = ''
   } catch (e) {
-    failed.value = true
-    message.value = e.message || "That didn't send. Try again."
+    message.value = e.message || "that didn't send, try again"
   }
   sending.value = false
   await load()
@@ -147,86 +166,169 @@ async function send() {
 </script>
 
 <style lang="scss" scoped>
-.hotel {
-  margin-bottom: 4em;
+.hotel-page {
+  max-width: 1180px;
+  margin: 0 auto 4em;
+  padding: 0 1.5em;
 
-  h1, h2 { font-variant: small-caps; letter-spacing: 0.04em; }
-  h1 { text-align: center; font-size: 2.2em; }
-  h2 { font-size: 1.3em; }
-  p { margin: 0.6em 0; }
+  > section { margin-bottom: 2.5em; }
 }
 
-.hint { color: var(--tertiary-text-color); }
-.warn { color: #a3231b; font-weight: 600; }
-.dark-mode .warn { color: #ff9a90; }
+// Leave room for the side navigation, which is fixed on wide screens.
+@media (min-width: 1070px) {
+  .hotel-page {
+    padding-left: 190px;
+    padding-right: 2.5em;
+  }
+}
 
-.month { display: flex; justify-content: space-between; align-items: center; margin: 1em 0 0.5em; }
+.intro {
+  text-align: center;
+  margin-bottom: 1.5em;
+}
 
-button, input, textarea { font: inherit; color: var(--primary-text-color); }
-button { cursor: pointer; border-radius: 6px; }
-button:disabled { cursor: default; }
-button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--accent-text-color); outline-offset: 2px; }
+h2 {
+  font-size: 1.2em;
+  margin: 0 0 0.5em;
+}
 
-.step { min-width: 44px; min-height: 44px; border: 2px solid var(--tertiary-text-color); }
-.step:disabled { opacity: 0.3; }
+button, input, textarea {
+  font: inherit;
+  color: var(--primary-text-color);
+}
 
+:is(button, input, textarea, a):focus-visible {
+  outline: 2px solid var(--accent-text-color);
+  outline-offset: 2px;
+}
+
+.months {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19em), 1fr));
+  gap: 1.5em 2em;
+}
+
+// Ruled like a paper calendar.
 .cal {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 4px;
+  .dow {
+    font-weight: bold;
+    border: 0;
+    border-bottom: 1.5px solid #111;
+  }
 
-  span { text-align: center; font-size: 0.75em; color: var(--tertiary-text-color); }
+  > * {
+    box-sizing: border-box;
+    text-align: left;
+    line-height: 1.2;
+    padding: 0.2em 0.35em;
+    border: 0 solid #111;
+    border-width: 0 1.5px 1.5px 0;
+    border-radius: 0;
+  }
+
+  > :nth-child(7n + 1):not(.dow) { border-left-width: 1.5px; }
+
+  .gone { color: color-mix(in srgb, currentColor 45%, transparent); }
 
   button {
-    min-height: 54px;
-    padding: 2px 0;
-    line-height: 1.2;
-    background: var(--tertiary-bg-color);
-    border: 2px solid transparent;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    align-items: flex-start;
+    min-height: 3.1em;
+    cursor: pointer;
+    background: transparent;
+
+    &:active { transform: none; }
+    &:not(.sel):not(:disabled):hover { color: var(--link-hover-color); text-decoration: underline; }
+    &:disabled { cursor: default; text-decoration: line-through; }
   }
-  small { display: block; font-size: 0.65em; }
-  .part { background: #f3d9a4; color: #111; }
-  .off { background: transparent; color: var(--tertiary-text-color); }
-  .sel { border-color: var(--accent-text-color); box-shadow: inset 0 0 0 2px var(--accent-text-color); }
+
+  small {
+    display: block;
+    font-family: var(--serif-font-stack);
+    font-size: 0.68em;
+    white-space: nowrap;
+  }
+
+  .sel { background: #111; color: #ff9d2e; }
 }
+
+// The date stamp my camera prints on photos.
+.stamp, .cal .sel {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+}
+.stamp {
+  display: inline-block;
+  padding: 0.15em 0.6em;
+  margin-bottom: 0.7em;
+  background: #111;
+  color: #ff9d2e;
+  white-space: nowrap;
+}
+
+form { margin-top: 1.2em; }
+
+form > p { margin-bottom: 0.9em; }
+
+.after { margin-top: 0.7em; }
+
+// Blanks to fill in, not boxes.
+input:not([type='radio']), textarea {
+  width: 16em;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 0 0.2em;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid var(--primary-text-color);
+  border-radius: 0;
+  vertical-align: bottom;
+
+  &::placeholder { color: inherit; opacity: 0.6; }
+}
+textarea { field-sizing: content; resize: none; }
+
+fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 0.9em;
+}
+legend { padding: 0; }
 
 .spot {
-  display: block;
-  width: 100%;
-  margin-bottom: 0.5em;
-  padding: 0.5em 0.8em;
-  text-align: left;
-  background: var(--tertiary-bg-color);
-  border: 2px solid transparent;
+  display: flex;
+  gap: 0.6em;
+  align-items: baseline;
+  padding: 0.2em 0 0.2em 0.8em;
+  cursor: pointer;
 
-  strong, span { display: block; }
-  span { font-size: 0.85em; }
-  &:disabled { opacity: 0.55; }
-  &[aria-pressed='true'] { border-color: var(--accent-text-color); box-shadow: inset 0 0 0 2px var(--accent-text-color); }
+  input { accent-color: #111; width: 0.9em; height: 0.9em; flex: none; }
+
+  &.taken {
+    cursor: default;
+    .what { text-decoration: line-through; }
+  }
 }
 
-label { display: block; margin: 0.7em 0; }
-input, textarea {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  min-height: 44px;
-  padding: 0.35em 0.5em;
-  background: var(--tertiary-bg-color);
-  border: 1px solid var(--tertiary-text-color);
-  border-radius: 6px;
-}
+.trap { position: absolute; left: -9999px; }
 
-.trap { position: absolute; left: -9999px; width: 1px; }
-
-.request {
-  min-height: 44px;
-  padding: 0.3em 1.1em;
-  font-weight: bold;
+.ask {
+  padding: 0.35em 1em;
   border: 2px solid var(--accent-text-color);
   border-radius: 999px;
+  font-weight: bold;
+  cursor: pointer;
 
-  &:disabled { opacity: 0.5; }
-  &:not(:disabled):hover { background: var(--accent-text-color); color: white; }
+  &:disabled { opacity: 0.5; cursor: default; }
+  &:not(:disabled):hover { background: var(--accent-text-color); color: var(--white); }
+}
+
+@media (max-width: 480px) {
+  .cal > * { padding: 0.2em 0.2em; }
+  .cal small { font-size: 0.6em; }
+  .stamp { font-size: 0.85em; }
 }
 </style>
