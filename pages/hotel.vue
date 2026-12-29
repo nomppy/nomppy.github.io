@@ -17,9 +17,9 @@
         <p v-if="shared">heads up, someone else is staying then too.</p>
       </template>
 
-      <form @submit.prevent="send">
+      <form id="ask" @submit.prevent="send">
         <p><label>hi, it's <input v-model="name" required maxlength="80" autocomplete="name" placeholder="your name"></label></p>
-        <p><label>you can reach me at <input v-model="contact" required maxlength="200" placeholder="phone, email, whatever"></label></p>
+        <p><input v-model="contact" required maxlength="200" placeholder="phone, email, whatever" aria-label="your phone, email or whatever"></p>
         <fieldset>
           <legend>i want to sleep on</legend>
           <label v-for="s in spots" :key="s.id" class="spot" :class="{ taken: s.taken }">
@@ -27,10 +27,8 @@
             <span><span class="what">{{ s.about }}</span><em v-if="s.taken"> taken</em><em v-else-if="s.asked"> someone else asked for this one too</em></span>
           </label>
         </fieldset>
-        <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know"></textarea></label></p>
+        <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know (optional)"></textarea></label></p>
         <input v-model="website" class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-        <button type="submit" class="ask" :disabled="!first || sending">{{ sending ? 'asking...' : 'ask to stay' }}</button>
-        <p role="status" class="after">{{ message }}</p>
       </form>
     </section>
 
@@ -55,6 +53,8 @@
           </div>
         </div>
         <p class="after"><a v-if="shown < 12" href="#later" @click.prevent="shown += 2">later months</a></p>
+        <button type="submit" form="ask" class="ask" :disabled="!first || sending">{{ sending ? 'asking...' : 'ask to stay' }}</button>
+        <p role="status" :class="{ done: message }">{{ message }}</p>
       </template>
     </section>
   </div>
@@ -160,7 +160,7 @@ async function send() {
     })
     const out = await res.json()
     if (!res.ok) throw new Error(out.error)
-    message.value = "got it! it's not for sure until i text you"
+    message.value = "got it! i'll text you with details or if there are any issues"
     first.value = last.value = note.value = ''
     chosen.value = []
   } catch (e) {
@@ -281,7 +281,6 @@ button, input, textarea {
   margin-bottom: 0.7em;
   background: #111;
   color: #ff9d2e;
-  white-space: nowrap;
 }
 
 form { margin-top: 1.2em; }
@@ -289,6 +288,17 @@ form { margin-top: 1.2em; }
 form > p { margin-bottom: 0.9em; }
 
 .after { margin-top: 0.7em; }
+
+// What happened after asking, as a big version of the stamp.
+.done {
+  margin-top: 0.8em;
+  padding: 0.5em 0.7em;
+  background: #111;
+  color: #ff9d2e;
+  font-size: 1.3em;
+  font-weight: bold;
+  line-height: 1.3;
+}
 
 // Blanks to fill in, not boxes.
 input:not([type='checkbox']), textarea {
@@ -304,7 +314,7 @@ input:not([type='checkbox']), textarea {
 
   &::placeholder { color: inherit; opacity: 0.6; }
 }
-textarea { field-sizing: content; resize: none; }
+textarea { width: 19em; field-sizing: content; resize: none; }
 
 fieldset {
   border: 0;
@@ -330,15 +340,24 @@ legend { padding: 0; }
 
 .trap { position: absolute; left: -9999px; }
 
+// A small version of the site's framed panes. Pressing it pushes it onto its shadow.
 .ask {
-  padding: 0.35em 1em;
-  border: 2px solid var(--accent-text-color);
-  border-radius: 999px;
+  margin: 1em 0 0.4em;
+  padding: 0.5em 1.2em;
+  background: var(--primary-bg-color);
+  border: 2.5px solid #111;
+  border-top-width: 9px;
+  border-radius: 0;
+  box-shadow: 6px 6px 0 #111;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
   font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
   cursor: pointer;
 
-  &:disabled { opacity: 0.5; cursor: default; }
-  &:not(:disabled):hover { background: var(--accent-text-color); color: var(--white); }
+  &:not(:disabled):hover { background: #111; color: #ff9d2e; }
+  &:not(:disabled):active { transform: translate(6px, 6px); box-shadow: none; }
+  &:disabled { opacity: 0.45; cursor: default; }
 }
 
 @media (max-width: 480px) {
