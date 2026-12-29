@@ -278,7 +278,7 @@ export const PAGE = /* html */ `<!doctype html>
       </form>
       <p class="status" id="alert-status" role="status"></p>
       <h2>your calendar</h2>
-      <p class="hint">Approved stays, as all-day events that don't show you as busy. In Google Calendar, add this under Other calendars, From URL. Keep the address private, it has your guests' names.</p>
+      <p class="hint">Approved stays, as all-day events that don't show you as busy. Stays with an email are left out, because sending their invite adds them. In Google Calendar, add this under Other calendars, From URL. Keep the address private, it has your guests' names.</p>
       <div class="toolbar">
         <div class="grow"><label for="hotel-feed">Calendar address</label><input id="hotel-feed" type="text" readonly></div>
         <button type="button" id="hotel-feed-copy">Copy</button>

@@ -233,7 +233,8 @@ export async function handleHotel(request, env, ctx) {
 
   const feed = route.match(/^GET \/hotel-api\/stays\/([0-9a-f]{32})\.ics$/);
   if (feed && feed[1] === (await kvGet(env, FEED_KEY))?.value) {
-    const { results } = await env.DB.prepare("SELECT * FROM hotel_stays WHERE status = 'approved' ORDER BY first_night").all();
+    // Stays with an email are left out: their invite already puts them on Kenneth's calendar.
+    const { results } = await env.DB.prepare("SELECT * FROM hotel_stays WHERE status = 'approved' AND email = '' ORDER BY first_night").all();
     return new Response(icsFeed(results), { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-store" } });
   }
 
