@@ -255,7 +255,7 @@ export const PAGE = /* html */ `<!doctype html>
       <h2>confirmed</h2>
       <div class="stays" id="hotel-confirmed"></div>
       <h2>open nights</h2>
-      <p class="hint">Tap a night, or the first and last night, then a button. It saves right away, and the filled button is how those nights are set now. When you're away your own spot opens too, and the page says you'll give instructions. This never changes a stay you approved.</p>
+      <p class="hint">Tap a night, or the first and last night, then a button. It saves right away, and the filled button is how those nights are set now. When you're away your own spot opens too, and the page says you'll give instructions. This never changes a stay you approved. Approving someone who would rather not share sets their nights to not open, and you can open them again here.</p>
       <div class="hmonths" id="hotel-cal"></div>
       <button type="button" class="ghost" id="hotel-more" style="margin-top:.8rem">Later months</button>
       <div class="toolbar hset" id="hotel-set" hidden>
@@ -480,6 +480,7 @@ export const PAGE = /* html */ `<!doctype html>
     if (s.contact) card.append(el("span", { className: "note", textContent: s.contact })); // only on requests from when the form asked for it
     if (s.email) card.append(el("span", { className: "note", textContent: s.email }));
     card.append(el("span", { textContent: nightsText(s) }));
+    card.append(el("span", { className: "src", textContent: s.share ? "Open to someone else crashing too" : s.approved ? "Would rather not share, so approving closed these nights" : "Would rather not share, so approving closes these nights" }));
     if (s.note) card.append(el("span", { className: "note", textContent: s.note }));
     const others = h.stays.filter((o) => o.id !== s.id && o.approved && overlap(o, s));
     const boxes = [];
@@ -499,7 +500,7 @@ export const PAGE = /* html */ `<!doctype html>
     const foot = el("div", {});
     if (!s.approved) {
       const yes = el("button", { type: "button", textContent: "Approve", disabled: s.full || boxes.every((b) => b.disabled) });
-      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved. Text " + s.name + " to confirm" + (s.invite ? ", or send the calendar invite from the card below." : ".")));
+      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved" + (s.share ? "" : ", and those nights are now not open") + ". Text " + s.name + " to confirm" + (s.invite ? ", or send the calendar invite from the card below." : ".")));
       foot.append(yes);
     }
     if (s.approved && s.invite) foot.append(el("a", { href: s.invite, target: "_blank", rel: "noopener", textContent: "Send calendar invite" }));
@@ -579,7 +580,7 @@ export const PAGE = /* html */ `<!doctype html>
     const set = new Set();
     for (let t = Date.parse(hotel.first); t <= Date.parse(hotel.last); t += 86400000) {
       const d = new Date(t).toISOString().slice(0, 10);
-      set.add(h.away.includes(d) ? "away" : h.limits[d] === 0 ? "closed" : "home");
+      set.add(h.limits[d] === 0 ? "closed" : h.away.includes(d) ? "away" : "home");
     }
     document.querySelectorAll("#hotel-set [data-night]").forEach((b) => {
       const on = set.size === 1 && set.has(b.dataset.night);

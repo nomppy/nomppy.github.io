@@ -14,7 +14,7 @@
         <p>that's {{ count }} night{{ count > 1 ? 's' : '' }}, you'd get here {{ nice(first) }} and leave {{ nice(leave) }}.</p>
         <p v-if="away">i'm away for {{ away === count ? (count > 1 ? 'those nights' : 'that night') : 'some of those nights' }}, but you're still welcome to stay! i'll give you some instructions.</p>
         <p v-if="spots.every((s) => s.taken)">no one spot is free for that whole stretch though, try fewer nights.</p>
-        <p v-if="shared">heads up, someone else is staying then too.</p>
+        <p v-if="shared">heads up, someone else is staying then too{{ share ? '' : ', so tick that you\'re open to it below or pick other nights' }}.</p>
       </template>
 
       <form id="ask" @submit.prevent="send">
@@ -30,6 +30,10 @@
               <img v-for="id in s.photos" :key="id" :src="`/hotel-api/photos/${id}.jpg`" :alt="s.about">
             </div>
           </div>
+        </fieldset>
+        <fieldset>
+          <legend>would you be open to someone else crashing while you're there too?</legend>
+          <label class="spot"><input v-model="share" type="checkbox"> <span>ya, i'm open to it</span></label>
         </fieldset>
         <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know (optional)"></textarea></label></p>
         <p><label>send a calendar invite to <input v-model="email" type="email" maxlength="200" autocomplete="email" placeholder="your email (optional)"></label></p>
@@ -80,6 +84,7 @@ const chosen = ref([]) // every spot they ticked
 const name = ref('')
 const note = ref('')
 const email = ref('')
+const share = ref(false)
 const website = ref('')
 const message = ref('')
 const sending = ref(false)
@@ -162,13 +167,14 @@ async function send() {
     const res = await fetch('/hotel-api/requests', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, note: note.value, email: email.value, website: website.value }),
+      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, note: note.value, email: email.value, share: share.value, website: website.value }),
     })
     const out = await res.json()
     if (!res.ok) throw new Error(out.error)
     message.value = "got it! i'll text you with details or if there are any issues"
     first.value = last.value = note.value = ''
     chosen.value = []
+    share.value = false
   } catch (e) {
     message.value = e.message || "that didn't send, try again"
   }

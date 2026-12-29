@@ -48,13 +48,20 @@ async function ensureTables(env) {
   if (tablesReady) return;
   await env.DB.batch([
     env.DB.prepare(
-      "CREATE TABLE IF NOT EXISTS hotel_stays (id TEXT PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', spot TEXT NOT NULL, first_night TEXT NOT NULL, last_night TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, email TEXT NOT NULL DEFAULT '')",
+      "CREATE TABLE IF NOT EXISTS hotel_stays (id TEXT PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', spot TEXT NOT NULL, first_night TEXT NOT NULL, last_night TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL, email TEXT NOT NULL DEFAULT '', share INTEGER NOT NULL DEFAULT 1)",
     ),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_nights (night TEXT PRIMARY KEY, spots INTEGER NOT NULL, away INTEGER NOT NULL DEFAULT 0)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_nights (night TEXT PRIMARY KEY, spots INTEGER NOT NULL, away INTEGER NOT NULL DEFAULT 0, closed_by TEXT NOT NULL DEFAULT '')"),
   ]);
-  // Tables from before the form asked for an email.
-  const { results } = await env.DB.prepare("PRAGMA table_info(hotel_stays)").all();
-  if (!results.some((c) => c.name === "email")) await env.DB.prepare("ALTER TABLE hotel_stays ADD COLUMN email TEXT NOT NULL DEFAULT ''").run();
+  // Columns newer than the first tables. Stays from before the form asked
+  // about sharing count as open to it.
+  for (const [table, column, type] of [
+    ["hotel_stays", "email", "TEXT NOT NULL DEFAULT ''"],
+    ["hotel_stays", "share", "INTEGER NOT NULL DEFAULT 1"],
+    ["hotel_nights", "closed_by", "TEXT NOT NULL DEFAULT ''"], // the stay that closed the night, if one did
+  ]) {
+    const { results } = await env.DB.prepare(`PRAGMA table_info(${table})`).all();
+    if (!results.some((c) => c.name === column)) await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`).run();
+  }
   tablesReady = true;
 }
 
@@ -262,13 +269,14 @@ export async function handleHotel(request, env, ctx) {
       return json({ error: "i have too many requests right now, text me instead" }, 429);
     }
     await env.DB.prepare(
-      "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at, email) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+      "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at, email, share) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)",
     )
-      .bind(crypto.randomUUID(), name, note, spots.join(","), b.first, b.last, Date.now(), email)
+      .bind(crypto.randomUUID(), name, note, spots.join(","), b.first, b.last, Date.now(), email, b.share === true ? 1 : 0)
       .run();
     const lines = [
       `${name} wants to stay from ${b.first} to ${b.last} (last night).`,
       `Spots: ${SPOTS.filter((s) => spots.includes(s.id)).map((s) => s.name).join(", ")}`,
+      `Open to someone else crashing too: ${b.share === true ? "yes" : "no, so approving closes those nights"}`,
       note && `Note: ${note}`,
       `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
       email && `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email })}`,
@@ -293,7 +301,7 @@ async function adminView(env) {
     limits,
     away,
     stays: stays.map((r) => ({
-      id: r.id, name: r.name, contact: r.contact, email: r.email, invite: inviteUrl(r), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
       full: isFull(r, stays, limits),
     })),
   };
@@ -318,7 +326,7 @@ export async function handleHotelAdmin(route, request, env) {
     } else {
       await env.DB.prepare(
         `INSERT INTO hotel_nights (night, spots, away) SELECT value, ?, ? FROM json_each(?) WHERE true
-         ON CONFLICT(night) DO UPDATE SET spots = excluded.spots, away = excluded.away`,
+         ON CONFLICT(night) DO UPDATE SET spots = excluded.spots, away = excluded.away, closed_by = ''`,
       )
         .bind(away ? SPOTS.length : 0, away ? 1 : 0, JSON.stringify(eachNight(b.first, b.last)))
         .run();
@@ -359,7 +367,12 @@ export async function handleHotelAdmin(route, request, env) {
 
   const m = route.match(/^(POST|DELETE) \/admin-api\/hotel\/stays\/([0-9a-f-]{36})(\/approve)?$/);
   if (m?.[1] === "DELETE" && !m[3]) {
-    await env.DB.prepare("DELETE FROM hotel_stays WHERE id = ?").bind(m[2]).run();
+    // Nights this stay closed go back to how they were.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM hotel_nights WHERE closed_by = ? AND away = 0").bind(m[2]),
+      env.DB.prepare("UPDATE hotel_nights SET spots = ?, closed_by = '' WHERE closed_by = ?").bind(SPOTS.length, m[2]),
+      env.DB.prepare("DELETE FROM hotel_stays WHERE id = ?").bind(m[2]),
+    ]);
     return json(await adminView(env));
   }
   if (m?.[1] === "POST" && m[3]) {
@@ -378,6 +391,15 @@ export async function handleHotelAdmin(route, request, env) {
       .bind(spots.join(","), m[2], ...spots)
       .run();
     if (!meta.changes) return json({ error: "Can't approve: that spot is taken or the request is gone." }, 409);
+    // They'd rather not share, so close their nights. Kenneth can reopen them.
+    if (stay && !stay.share) {
+      await env.DB.prepare(
+        `INSERT INTO hotel_nights (night, spots, away, closed_by) SELECT value, 0, 0, ? FROM json_each(?) WHERE true
+         ON CONFLICT(night) DO UPDATE SET spots = 0, closed_by = excluded.closed_by WHERE spots != 0`,
+      )
+        .bind(stay.id, JSON.stringify(eachNight(stay.first_night, stay.last_night)))
+        .run();
+    }
     return json(await adminView(env));
   }
 
