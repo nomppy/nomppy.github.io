@@ -3,6 +3,8 @@
 //   POST /hotel-api/requests   ask for a spot; holds nothing until approved
 // Both are public. Dates are YYYY-MM-DD strings and always name
 // nights: a stay from first_night to last_night includes both.
+// The spot column holds one or more spot ids, joined by commas: everything the
+// friend ticked while pending, then what Kenneth gave them once approved.
 
 export const SPOTS = [
   { id: "shikifuton", name: "Shikifuton", about: "the japanese shikifuton (firm)" },
@@ -29,13 +31,25 @@ async function body(request) {
   }
 }
 
+let tablesReady = false;
 async function ensureTables(env) {
+  if (tablesReady) return;
   await env.DB.batch([
     env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS hotel_stays (id TEXT PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', spot TEXT NOT NULL, first_night TEXT NOT NULL, last_night TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
     ),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_away (id TEXT PRIMARY KEY, first_night TEXT NOT NULL, last_night TEXT NOT NULL)"),
   ]);
+  // Added after the first version of the table.
+  const { results } = await env.DB.prepare("PRAGMA table_info(hotel_stays)").all();
+  if (!results.some((c) => c.name === "contact")) {
+    try {
+      await env.DB.prepare("ALTER TABLE hotel_stays ADD COLUMN contact TEXT NOT NULL DEFAULT ''").run();
+    } catch (e) {
+      if (!/duplicate column/i.test(String(e))) throw e; // another request just added it
+    }
+  }
+  tablesReady = true;
 }
 
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles" }).format(new Date());
@@ -56,16 +70,23 @@ function rangeError(first, last, { max = MAX_NIGHTS } = {}) {
   return null;
 }
 
+const spotsOf = (stay) => stay.spot.split(",");
+// Known spots from a list sent by a page, without repeats; empty if any is wrong.
+function readSpots(input) {
+  const ids = Array.isArray(input) ? [...new Set(input)] : [];
+  return ids.every((id) => SPOTS.some((s) => s.id === id)) ? ids : [];
+}
+
 const overlaps = (a, b) => a.first_night <= b.last_night && b.first_night <= a.last_night;
 
-// Is any night of this stay already at its limit of approved guests?
-function isFull(stay, stays, away) {
+// Would giving this stay `count` more spots go over the limit on any night?
+function isFull(stay, stays, away, count = 1) {
   const others = stays.filter((o) => o.id !== stay.id && o.status === "approved" && overlaps(o, stay));
   for (let t = Date.parse(stay.first_night); t <= Date.parse(stay.last_night); t += 86_400_000) {
     const d = new Date(t).toISOString().slice(0, 10);
     const night = { first_night: d, last_night: d };
     const limit = away.some((a) => overlaps(a, night)) ? SPOTS.length : HOME_SPOTS;
-    if (others.filter((o) => overlaps(o, night)).length >= limit) return true;
+    if (others.filter((o) => overlaps(o, night)).reduce((n, o) => n + spotsOf(o).length, 0) + count > limit) return true;
   }
   return false;
 }
@@ -94,7 +115,7 @@ export async function handleHotel(request, env) {
       spots: SPOTS,
       homeSpots: HOME_SPOTS,
       away: away.map((r) => ({ first: r.first_night, last: r.last_night })),
-      stays: stays.map((r) => ({ spot: r.spot, first: r.first_night, last: r.last_night, approved: r.status === "approved" })),
+      stays: stays.map((r) => ({ spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved" })),
     });
   }
 
@@ -103,25 +124,28 @@ export async function handleHotel(request, env) {
     // Hidden from people, so only bots fill it in. Look successful to them.
     if (b?.website) return json({ ok: true }, 201);
     const name = String(b?.name ?? "").trim().slice(0, 80);
+    const contact = String(b?.contact ?? "").trim().slice(0, 200);
     const note = String(b?.note ?? "").trim().slice(0, 1000);
     if (!name) return json({ error: "add your name" }, 400);
-    if (!SPOTS.some((s) => s.id === b.spot)) return json({ error: "pick a spot" }, 400);
+    if (!contact) return json({ error: "add a way to reach you" }, 400);
+    const spots = readSpots(b.spots);
+    if (!spots.length) return json({ error: "pick a spot" }, 400);
     const bad = rangeError(b.first, b.last);
     if (bad) return json({ error: bad }, 400);
     if (b.first < today()) return json({ error: "Those nights are in the past." }, 400);
     const { stays, away } = await upcoming(env);
     const want = { first_night: b.first, last_night: b.last };
     if (isFull(want, stays, away)) return json({ error: "one of those nights just filled up, pick other nights" }, 409);
-    if (stays.some((r) => r.status === "approved" && r.spot === b.spot && overlaps(r, want))) {
-      return json({ error: "someone just took that spot, pick another one" }, 409);
+    if (stays.some((r) => r.status === "approved" && overlaps(r, want) && spotsOf(r).some((id) => spots.includes(id)))) {
+      return json({ error: "someone just took one of those spots, pick again" }, 409);
     }
     if (stays.filter((r) => r.status === "pending").length >= MAX_PENDING) {
       return json({ error: "i have too many requests right now, text me instead" }, 429);
     }
     await env.DB.prepare(
-      "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
+      "INSERT INTO hotel_stays (id, name, contact, note, spot, first_night, last_night, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
     )
-      .bind(crypto.randomUUID(), name, note, b.spot, b.first, b.last, Date.now())
+      .bind(crypto.randomUUID(), name, contact, note, spots.join(","), b.first, b.last, Date.now())
       .run();
     return json({ ok: true }, 201);
   }
@@ -138,7 +162,7 @@ async function adminView(env) {
     spots: SPOTS,
     away: away.map((r) => ({ id: r.id, first: r.first_night, last: r.last_night })),
     stays: stays.map((r) => ({
-      id: r.id, name: r.name, note: r.note, spot: r.spot, first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      id: r.id, name: r.name, contact: r.contact, note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
       full: isFull(r, stays, away),
     })),
   };
@@ -167,16 +191,19 @@ export async function handleHotelAdmin(route, request, env) {
     return json(await adminView(env));
   }
   if (m?.[1] === "POST" && m[2] === "stays" && m[4]) {
+    const spots = readSpots((await body(request))?.spots);
+    if (!spots.length) return json({ error: "Tick which spot to give them first." }, 400);
     const { stays, away } = await upcoming(env);
     const stay = stays.find((r) => r.id === m[3]);
-    if (stay && isFull(stay, stays, away)) return json({ error: "Can't approve: one of those nights is already full." }, 409);
+    if (stay && isFull(stay, stays, away, spots.length)) return json({ error: "Can't approve: that is more spots than you have open on one of those nights." }, 409);
     // One statement, so two quick approvals can't both take the same spot.
+    const clash = spots.map(() => "instr(',' || o.spot || ',', ',' || ? || ',') > 0").join(" OR ");
     const { meta } = await env.DB.prepare(
-      `UPDATE hotel_stays SET status = 'approved' WHERE id = ?1
-         AND NOT EXISTS (SELECT 1 FROM hotel_stays o WHERE o.id != hotel_stays.id AND o.status = 'approved' AND o.spot = hotel_stays.spot
+      `UPDATE hotel_stays SET status = 'approved', spot = ? WHERE id = ?
+         AND NOT EXISTS (SELECT 1 FROM hotel_stays o WHERE o.id != hotel_stays.id AND o.status = 'approved' AND (${clash})
            AND o.first_night <= hotel_stays.last_night AND hotel_stays.first_night <= o.last_night)`,
     )
-      .bind(m[3])
+      .bind(spots.join(","), m[3], ...spots)
       .run();
     if (!meta.changes) return json({ error: "Can't approve: that spot is taken or the request is gone." }, 409);
     return json(await adminView(env));

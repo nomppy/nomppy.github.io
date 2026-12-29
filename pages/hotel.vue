@@ -1,11 +1,5 @@
 <template>
   <div class="hotel-page">
-    <header class="center-container intro">
-      <h1>hotel!</h1>
-      <p>i've offered a bunch of friends to stay with me and want to avoid you all clashing</p>
-      <p>so pick your nights, tell me where you want to sleep, and i'll text you</p>
-    </header>
-
     <section aria-label="Nights">
       <p v-if="state === 'loading'">one sec, getting the calendar...</p>
       <p v-else-if="state === 'error'">the calendar didn't load, try again in a bit</p>
@@ -30,6 +24,12 @@
       </template>
     </section>
 
+    <header class="center-container intro">
+      <h1>hotel!</h1>
+      <p>i've offered a bunch of friends to stay with me and want to avoid you all clashing</p>
+      <p>so pick your nights, where you want to sleep, and i'll text you</p>
+    </header>
+
     <section v-if="state === 'ready'" aria-label="Ask to stay">
       <p class="stamp" role="status">{{ first ? `${dots(first)} > ${dots(leave)}` : 'tap your first and last night' }}</p>
       <template v-if="first">
@@ -41,10 +41,11 @@
 
       <form @submit.prevent="send">
         <p><label>hi, it's <input v-model="name" required maxlength="80" autocomplete="name" placeholder="your name"></label></p>
+        <p><label>you can reach me at <input v-model="contact" required maxlength="200" placeholder="phone, email, whatever"></label></p>
         <fieldset>
           <legend>i want to sleep on</legend>
           <label v-for="s in spots" :key="s.id" class="spot" :class="{ taken: s.taken }">
-            <input v-model="spot" type="radio" name="spot" :value="s.id" :disabled="s.taken" required>
+            <input v-model="chosen" type="checkbox" :value="s.id" :disabled="s.taken">
             <span><span class="what">{{ s.about }}</span><em v-if="s.taken"> taken</em><em v-else-if="s.asked"> someone else asked for this one too</em></span>
           </label>
         </fieldset>
@@ -68,8 +69,9 @@ const cal = ref({ today: '2026-01-01', spots: [], homeSpots: 2, away: [], stays:
 const shown = ref(2) // months on screen
 const first = ref('')
 const last = ref('')
-const spot = ref('')
+const chosen = ref([]) // every spot they ticked
 const name = ref('')
+const contact = ref('')
 const note = ref('')
 const website = ref('')
 const message = ref('')
@@ -102,8 +104,8 @@ const nice = (d) =>
 const isAway = (d) => cal.value.away.some((r) => overlaps(r, d, d))
 // Kenneth needs one of the spots himself on nights he's home.
 const open = (d) => {
-  const guests = cal.value.stays.filter((s) => s.approved && overlaps(s, d, d)).length
-  return Math.max(0, (isAway(d) ? cal.value.spots.length : cal.value.homeSpots) - guests)
+  const used = cal.value.stays.filter((s) => s.approved && overlaps(s, d, d)).reduce((n, s) => n + s.spots.length, 0)
+  return Math.max(0, (isAway(d) ? cal.value.spots.length : cal.value.homeSpots) - used)
 }
 
 const months = computed(() => {
@@ -131,8 +133,8 @@ const shared = computed(() => during.value.some((s) => s.approved))
 const spots = computed(() =>
   cal.value.spots.map((s) => ({
     ...s,
-    taken: during.value.some((x) => x.approved && x.spot === s.id),
-    asked: during.value.some((x) => !x.approved && x.spot === s.id),
+    taken: during.value.some((x) => x.approved && x.spots.includes(s.id)),
+    asked: during.value.some((x) => !x.approved && x.spots.includes(s.id)),
   })),
 )
 
@@ -141,22 +143,24 @@ function pick(date) {
   if (!extend) first.value = date
   last.value = date
   message.value = ''
-  if (spots.value.find((s) => s.id === spot.value)?.taken) spot.value = ''
+  chosen.value = chosen.value.filter((id) => !spots.value.find((s) => s.id === id).taken)
 }
 
 async function send() {
+  if (!chosen.value.length) return (message.value = 'tick where you want to sleep first')
   sending.value = true
   message.value = ''
   try {
     const res = await fetch('/hotel-api/requests', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ first: first.value, last: last.value, spot: spot.value, name: name.value, note: note.value, website: website.value }),
+      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, contact: contact.value, note: note.value, website: website.value }),
     })
     const out = await res.json()
     if (!res.ok) throw new Error(out.error)
     message.value = "got it! it's not for sure until i text you"
-    first.value = last.value = spot.value = note.value = ''
+    first.value = last.value = note.value = ''
+    chosen.value = []
   } catch (e) {
     message.value = e.message || "that didn't send, try again"
   }
@@ -276,7 +280,7 @@ form > p { margin-bottom: 0.9em; }
 .after { margin-top: 0.7em; }
 
 // Blanks to fill in, not boxes.
-input:not([type='radio']), textarea {
+input:not([type='checkbox']), textarea {
   width: 16em;
   max-width: 100%;
   box-sizing: border-box;

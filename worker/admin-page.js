@@ -438,18 +438,30 @@ export const PAGE = /* html */ `<!doctype html>
   const loadHotel = () => hotelCall("GET", "");
 
   function stayCard(s, h) {
+    const spotName = (id) => h.spots.find((x) => x.id === id)?.name || id;
     const card = el("div", { className: "card" }, el("strong", { textContent: s.name }));
-    card.append(el("span", { textContent: h.spots.find((x) => x.id === s.spot)?.name || s.spot }), el("span", { textContent: nightsText(s) }));
+    if (s.contact) card.append(el("span", { className: "note", textContent: s.contact }));
+    card.append(el("span", { textContent: nightsText(s) }));
     if (s.note) card.append(el("span", { className: "note", textContent: s.note }));
     const others = h.stays.filter((o) => o.id !== s.id && o.approved && overlap(o, s));
-    const sameSpot = others.some((o) => o.spot === s.spot), away = h.away.some((a) => overlap(a, s));
-    for (const o of others) card.append(el("span", { className: "clash", textContent: "Overlaps " + o.name + (o.spot === s.spot ? " in the same spot" : " in a different spot") }));
-    if (away) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send instructions" }));
-    if (s.full) card.append(el("span", { className: "clash", textContent: "At least one of these nights is full" }));
+    const boxes = [];
+    if (s.approved) card.append(el("span", { textContent: s.spots.map(spotName).join(", ") }));
+    else {
+      card.append(el("span", { className: "src", textContent: s.spots.length > 1 ? "Asked for these. Tick what to give them:" : "Asked for:" }));
+      for (const id of s.spots) {
+        const taken = others.some((o) => o.spots.includes(id));
+        const box = el("input", { type: "checkbox", value: id, disabled: taken, checked: !taken && s.spots.length === 1 });
+        boxes.push(box);
+        card.append(el("label", { className: "bgcheck" }, box, spotName(id) + (taken ? " (taken)" : "")));
+      }
+    }
+    for (const o of others) card.append(el("span", { className: "clash", textContent: "Overlaps " + o.name + " (" + o.spots.map(spotName).join(", ") + ")" }));
+    if (h.away.some((a) => overlap(a, s))) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send instructions" }));
+    if (s.full && !s.approved) card.append(el("span", { className: "clash", textContent: "At least one of these nights is full" }));
     const foot = el("div", {});
     if (!s.approved) {
-      const yes = el("button", { type: "button", textContent: "Approve", disabled: sameSpot || s.full });
-      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", undefined, "Approved. Text " + s.name + " to confirm."));
+      const yes = el("button", { type: "button", textContent: "Approve", disabled: s.full || boxes.every((b) => b.disabled) });
+      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved. Text " + s.name + " to confirm."));
       foot.append(yes);
     }
     const no = el("button", { type: "button", className: "quiet", textContent: s.approved ? "Cancel stay" : "Decline" });
