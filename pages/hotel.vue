@@ -21,10 +21,15 @@
         <p><label>hi, it's <input v-model="name" required maxlength="80" autocomplete="name" placeholder="your name"></label></p>
         <fieldset>
           <legend>i want to sleep on</legend>
-          <label v-for="s in spots" :key="s.id" class="spot" :class="{ taken: s.taken }">
-            <input v-model="chosen" type="checkbox" :value="s.id" :disabled="s.taken">
-            <span><span class="what">{{ s.about }}</span><em v-if="s.taken"> taken</em><em v-else-if="s.asked"> someone else asked for this one too</em></span>
-          </label>
+          <div v-for="s in spots" :key="s.id" class="option">
+            <label class="spot" :class="{ taken: s.taken }">
+              <input v-model="chosen" type="checkbox" :value="s.id" :disabled="s.taken">
+              <span><span class="what">{{ s.about }}</span><em v-if="s.taken"> taken</em><em v-else-if="s.asked"> someone else asked for this one too</em></span>
+            </label>
+            <div v-if="s.photos.length" class="pics" :class="{ one: s.photos.length === 1 }">
+              <img v-for="id in s.photos" :key="id" :src="`/hotel-api/photos/${id}.jpg`" :alt="s.about">
+            </div>
+          </div>
         </fieldset>
         <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know (optional)"></textarea></label></p>
         <input v-model="website" class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
@@ -177,6 +182,9 @@ async function send() {
   padding: 0 1.5em;
 
   > section { margin-bottom: 2.5em; }
+
+  // Lets the photos of a spot lie over the calendar pane.
+  > section:has(.pics) { position: relative; z-index: 1; }
 }
 
 // Leave room for the side navigation, which is fixed on wide screens.
@@ -335,6 +343,42 @@ legend { padding: 0; }
     cursor: default;
     .what { text-decoration: line-through; }
   }
+}
+
+// Photos of a spot: beside the list on mouse over, or under it once ticked
+// where there is no mouse.
+.pics {
+  display: none;
+  gap: 4px;
+  grid-template-columns: 1fr 1fr;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 24em;
+  margin: 0.4em 0 0.8em;
+  padding: 4px;
+  background: #111;
+
+  &.one { grid-template-columns: 1fr; }
+
+  img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: cover; }
+}
+@media (hover: hover) {
+  .option { position: relative; width: fit-content; }
+  .pics {
+    position: absolute;
+    z-index: 5;
+    top: 100%;
+    left: 2em;
+    width: 22em;
+    max-width: 80vw;
+    margin: 0;
+    box-shadow: 6px 6px 0 rgb(0 0 0 / 0.35);
+    pointer-events: none;
+  }
+  .spot:hover + .pics, .spot:has(:focus-visible) + .pics { display: grid; }
+}
+@media (hover: none) {
+  .spot:has(:checked) + .pics { display: grid; }
 }
 
 .trap { position: absolute; left: -9999px; }

@@ -1,17 +1,19 @@
 // /hotel: friends ask to stay, Kenneth approves on the Hotel tab in /admin.
 //   GET  /hotel-api/calendar   spots per night and taken spots, without names
 //   POST /hotel-api/requests   ask for a spot; holds nothing until approved
+//   GET  /hotel-api/photos/<id>.jpg      photos of the sleeping spots
 //   GET  /hotel-api/stays/<secret>.ics   approved stays, for calendar apps
-// The first two are public. Dates are YYYY-MM-DD strings and always name
+// All but the last are public. Dates are YYYY-MM-DD strings and always name
 // nights: a stay from first_night to last_night includes both.
 // The spot column holds one or more spot ids, joined by commas: everything the
 // friend ticked while pending, then what Kenneth gave them once approved.
 import { kvGet, kvPut } from "./kv.js";
+import { jpegSize } from "./jpeg.js";
 
 export const SPOTS = [
   { id: "shikifuton", name: "Shikifuton", about: "the japanese shikifuton (firm)" },
   { id: "bench", name: "Long bench", about: "this like long bench thing (kind of soft)" },
-  { id: "hammock", name: "Hammock", about: "a hammock (sleeping bag available)" },
+  { id: "hammock", name: "Brazilian hammock", about: "the brazilian hammock (sleeping bag available)" },
 ];
 // Kenneth sleeps in one of the spots when he's home, so guests get the other
 // two, whichever they pick. Nights he sets differently in /admin are in the
@@ -21,6 +23,8 @@ const HOME_SPOTS = 2;
 const MAX_NIGHTS = 60;
 const MAX_PENDING = 100;
 const ALERT_KEY = "hotel-alert"; // { to, error }: where alerts go, and why the last one failed
+const PHOTOS_KEY = "hotel-photos"; // { spot id: [photo ids] }; the files are in R2 under hotel/
+const MAX_PHOTOS = 6; // per spot
 const FEED_KEY = "hotel-feed"; // the secret part of the calendar feed address
 const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
@@ -121,6 +125,14 @@ async function sendAlert(env, subject, text) {
 
 // --- what friends use
 
+// --- photos of the sleeping spots
+
+const photoKey = (id) => `hotel/${id}.jpg`;
+async function spotsWithPhotos(env) {
+  const photos = (await kvGet(env, PHOTOS_KEY))?.value ?? {};
+  return SPOTS.map((s) => ({ ...s, photos: photos[s.id] ?? [] }));
+}
+
 // --- calendar feed: approved stays as all-day events that don't show as busy.
 // It has guests' names, so the address holds a secret and only /admin shows it.
 
@@ -183,12 +195,19 @@ export async function handleHotel(request, env, ctx) {
     const { stays, limits, away } = await upcoming(env);
     return json({
       today: today(),
-      spots: SPOTS,
+      spots: await spotsWithPhotos(env),
       homeSpots: HOME_SPOTS,
       limits,
       away,
       stays: stays.map((r) => ({ spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved" })),
     });
+  }
+
+  const photo = route.match(/^GET \/hotel-api\/photos\/([0-9a-f-]{36})\.jpg$/);
+  if (photo) {
+    const file = await env.PHOTOS.get(photoKey(photo[1]));
+    if (!file) return json({ error: "Not found." }, 404);
+    return new Response(file.body, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
   }
 
   const feed = route.match(/^GET \/hotel-api\/stays\/([0-9a-f]{32})\.ics$/);
@@ -242,7 +261,7 @@ async function adminView(env) {
   const { stays, limits, away } = await upcoming(env);
   return {
     today: today(),
-    spots: SPOTS,
+    spots: await spotsWithPhotos(env),
     alert: (await kvGet(env, ALERT_KEY))?.value ?? { to: "", error: null },
     feed: await feedUrl(env),
     homeSpots: HOME_SPOTS,
@@ -287,6 +306,29 @@ export async function handleHotelAdmin(route, request, env) {
     if (to && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return json({ error: "That isn't an email address." }, 400);
     await kvPut(env, ALERT_KEY, { to, error: null });
     await sendAlert(env, "hotel alerts work", "You'll get an email like this when someone asks to stay.");
+    return json(await adminView(env));
+  }
+
+  // Photos of a sleeping spot. /admin shrinks them first, which also drops the
+  // location a phone saves in them.
+  const add = route.match(/^POST \/admin-api\/hotel\/photos\/([a-z]+)$/);
+  if (add && SPOTS.some((s) => s.id === add[1])) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (!jpegSize(bytes)) return json({ error: "Send a JPEG image." }, 415);
+    if (bytes.byteLength > 5 * 1024 * 1024) return json({ error: "That image is too large (5 MB max)." }, 413);
+    const photos = (await kvGet(env, PHOTOS_KEY))?.value ?? {};
+    const list = photos[add[1]] ?? [];
+    if (list.length >= MAX_PHOTOS) return json({ error: `${MAX_PHOTOS} photos per spot is the most. Remove one first.` }, 400);
+    const id = crypto.randomUUID();
+    await env.PHOTOS.put(photoKey(id), bytes, { httpMetadata: { contentType: "image/jpeg" } });
+    await kvPut(env, PHOTOS_KEY, { ...photos, [add[1]]: [...list, id] });
+    return json(await adminView(env), 201);
+  }
+  const drop = route.match(/^DELETE \/admin-api\/hotel\/photos\/([0-9a-f-]{36})$/);
+  if (drop) {
+    const photos = (await kvGet(env, PHOTOS_KEY))?.value ?? {};
+    await kvPut(env, PHOTOS_KEY, Object.fromEntries(Object.entries(photos).map(([k, ids]) => [k, ids.filter((id) => id !== drop[1])])));
+    await env.PHOTOS.delete(photoKey(drop[1]));
     return json(await adminView(env));
   }
 

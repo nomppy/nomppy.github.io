@@ -106,7 +106,8 @@ export const PAGE = /* html */ `<!doctype html>
   .hcal .s3 { background: #cfe8d2; } .hcal .s0 { background: #d6d3cd; color: #55504a; }
   .hcal .guest { font-weight: 700; }
   .hcal button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
-  .hset label { white-space: normal; flex: 1 1 16rem; min-width: 0; }
+  .sthumbs { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .sthumbs img { display: block; width: 6.5rem; height: 6.5rem; object-fit: cover; }
   .hset { position: sticky; bottom: .5rem; margin-top: 1rem; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
   .stays .card { overflow-wrap: anywhere; }
   .stays .clash { color: var(--danger); font-weight: 600; }
@@ -254,17 +255,21 @@ export const PAGE = /* html */ `<!doctype html>
       <h2>confirmed</h2>
       <div class="stays" id="hotel-confirmed"></div>
       <h2>open nights</h2>
-      <p class="hint">Tap a night, or the first and last night, then choose. This never changes a stay you approved. A night also stops being open by itself once its spots are taken.</p>
+      <p class="hint">Tap a night, or the first and last night, then a button. It saves right away, and the filled button is how those nights are set now. When you're away your own spot opens too, and the page says you'll give instructions. This never changes a stay you approved.</p>
       <div class="hmonths" id="hotel-cal"></div>
       <button type="button" class="ghost" id="hotel-more" style="margin-top:.8rem">Later months</button>
       <div class="toolbar hset" id="hotel-set" hidden>
         <strong class="grow" id="hotel-range"></strong>
-        <button type="button" data-open="yes">Open</button>
-        <button type="button" data-open="no">Not open</button>
-        <label class="bgcheck"><input type="checkbox" id="hotel-away">I'm away (opens my spot too, and says I'll give instructions)</label>
+        <button type="button" class="ghost" data-night="home">Open, I'm home</button>
+        <button type="button" class="ghost" data-night="away">Open, I'm away</button>
+        <button type="button" class="ghost" data-night="closed">Not open</button>
         <button type="button" class="ghost" id="hotel-unpick">Clear selection</button>
       </div>
       <p class="status" id="nights-status" role="status"></p>
+      <h2>photos of the spots</h2>
+      <p class="hint">Friends see these when they mouse over a spot, or tick it on a phone.</p>
+      <div class="stays" id="hotel-photos"></div>
+      <p class="status" id="spot-status" role="status"></p>
       <h2>email alerts</h2>
       <p class="hint">Get an email for each new request. Leave it empty for no alerts.</p>
       <form class="toolbar" id="hotel-alert">
@@ -461,7 +466,7 @@ export const PAGE = /* html */ `<!doctype html>
   const nightsText = (r) => (r.first === r.last ? "Night of " + niceDay(r.first) : "Nights of " + niceDay(r.first) + " to " + niceDay(r.last));
   const overlap = (a, b) => a.first <= b.last && b.first <= a.last;
 
-  const hotel = { data: null, months: 3, first: "", last: "" }; // the spots calendar: months shown and nights picked
+  const hotel = { data: null, months: 3, first: "", last: "", saved: false }; // the spots calendar: months shown and nights picked
 
   async function hotelCall(method, path, body, done) {
     try { renderHotel(await api(method, "/admin-api/hotel" + path, body)); status("hotel-status", done || "", "ok"); return true; }
@@ -512,6 +517,7 @@ export const PAGE = /* html */ `<!doctype html>
     hotel.data = h;
     $("hotel-feed").value = h.feed;
     renderNights();
+    renderSpotPhotos(h);
     if (document.activeElement !== $("alert-to")) $("alert-to").value = h.alert.to;
     if (h.alert.error) status("alert-status", "The last alert failed. " + h.alert.error, "error");
   }
@@ -531,7 +537,7 @@ export const PAGE = /* html */ `<!doctype html>
     catch { $("hotel-feed").select(); status("feed-status", "Press Cmd+C to copy."); }
   });
 
-  // The spots calendar: pick nights, then mark them open or not open.
+  // The spots calendar: pick nights, then set them open (home or away) or not open.
   function renderNights() {
     const h = hotel.data, [y, m] = h.today.split("-").map(Number);
     const months = [];
@@ -545,15 +551,16 @@ export const PAGE = /* html */ `<!doctype html>
         const limit = h.limits[d] ?? h.homeSpots;
         const here = h.stays.filter((s) => s.approved && s.first <= d && d <= s.last), guests = here.map((s) => s.name);
         const open = Math.max(0, limit - here.reduce((t, s) => t + s.spots.length, 0)), away = h.away.includes(d);
-        const label = open ? "open" : "not open";
-        const cell = el("button", { type: "button", className: !open ? "s0" : away ? "s3" : "" }, String(n), el("small", { textContent: label }));
+        const label = open ? "open" : limit ? "full" : "not open";
+        const cell = el("button", { type: "button", className: !limit ? "s0" : away ? "s3" : "" }, String(n), el("small", { textContent: label }));
         if (away) cell.append(el("small", { textContent: "away" }));
         if (guests.length) cell.append(el("small", { className: "guest", textContent: guests.length + (guests.length > 1 ? " guests" : " guest"), title: guests.join(", ") }));
         cell.setAttribute("aria-label", niceDay(d) + ", " + label + (away ? ", you are away" : "") + (guests.length ? ", staying: " + guests.join(", ") : ""));
         cell.setAttribute("aria-pressed", String(!!hotel.first && d >= hotel.first && d <= hotel.last));
         cell.addEventListener("click", () => {
-          if (hotel.first && hotel.first === hotel.last && d > hotel.first) hotel.last = d;
+          if (!hotel.saved && hotel.first && hotel.first === hotel.last && d > hotel.first) hotel.last = d;
           else hotel.first = hotel.last = d;
+          hotel.saved = false;
           status("nights-status", "");
           renderNights();
         });
@@ -565,17 +572,67 @@ export const PAGE = /* html */ `<!doctype html>
     $("hotel-more").hidden = hotel.months >= 12;
     $("hotel-set").hidden = !hotel.first;
     $("hotel-range").textContent = hotel.first ? nightsText(hotel) : "";
+    if (!hotel.first) return;
+    // Fill in the button for how the picked nights are set, if they all match.
+    const set = new Set();
+    for (let t = Date.parse(hotel.first); t <= Date.parse(hotel.last); t += 86400000) {
+      const d = new Date(t).toISOString().slice(0, 10);
+      set.add(h.away.includes(d) ? "away" : h.limits[d] === 0 ? "closed" : "home");
+    }
+    document.querySelectorAll("#hotel-set [data-night]").forEach((b) => {
+      const on = set.size === 1 && set.has(b.dataset.night);
+      b.classList.toggle("ghost", !on);
+      b.setAttribute("aria-pressed", String(on));
+    });
   }
   $("hotel-more").addEventListener("click", () => { hotel.months += 3; renderNights(); });
   $("hotel-unpick").addEventListener("click", () => { hotel.first = hotel.last = ""; renderNights(); });
-  document.querySelectorAll("#hotel-set [data-open]").forEach((b) => b.addEventListener("click", async () => {
+  document.querySelectorAll("#hotel-set [data-night]").forEach((b) => b.addEventListener("click", async () => {
+    const to = b.dataset.night;
+    status("nights-status", "Saving…");
     try {
-      const h = await api("PUT", "/admin-api/hotel/nights", { first: hotel.first, last: hotel.last, open: b.dataset.open === "yes", away: $("hotel-away").checked });
-      status("nights-status", nightsText(hotel) + ": " + b.textContent.toLowerCase() + ".", "ok");
-      hotel.first = hotel.last = ""; $("hotel-away").checked = false;
+      const h = await api("PUT", "/admin-api/hotel/nights", { first: hotel.first, last: hotel.last, open: to !== "closed", away: to === "away" });
+      hotel.saved = true; // the next tap starts a new selection
+      status("nights-status", "Saved. " + nightsText(hotel) + ": " + b.textContent.replace("I'm", "you're").toLowerCase() + ".", "ok");
       renderHotel(h);
     } catch (e) { fail("nights-status")(e); }
   }));
+
+  // Photos of the sleeping spots.
+  function renderSpotPhotos(h) {
+    $("hotel-photos").replaceChildren(...h.spots.map((s) => {
+      const pick = el("input", { type: "file", accept: "image/*", multiple: true, id: "photos-" + s.id });
+      pick.addEventListener("change", async () => {
+        const files = [...pick.files];
+        try {
+          for (let i = 0; i < files.length; i++) {
+            status("spot-status", "Uploading " + (i + 1) + " of " + files.length + "…");
+            hotel.data = await api("POST", "/admin-api/hotel/photos/" + s.id, await smallJpeg(files[i]), true);
+          }
+          status("spot-status", "Added to " + s.name.toLowerCase() + ".", "ok");
+        } catch (e) { fail("spot-status")(e); }
+        renderHotel(hotel.data);
+      });
+      const thumbs = s.photos.map((id) => {
+        const del = el("button", { type: "button", className: "quiet", textContent: "Remove" });
+        del.addEventListener("click", async () => {
+          if (!confirm("Remove this photo? This deletes it.")) return;
+          try { renderHotel(await api("DELETE", "/admin-api/hotel/photos/" + id)); status("spot-status", "Removed.", "ok"); }
+          catch (e) { fail("spot-status")(e); }
+        });
+        return el("div", {}, el("img", { src: "/hotel-api/photos/" + id + ".jpg", alt: s.name }), del);
+      });
+      return el("div", { className: "card" }, el("strong", { textContent: s.name }), el("div", { className: "sthumbs" }, ...thumbs), el("label", { htmlFor: pick.id, textContent: "Add photos" }), pick);
+    }));
+  }
+  // Redrawing the photo makes it small and drops the location saved in it.
+  async function smallJpeg(file) {
+    const bmp = await createImageBitmap(file).catch(() => { throw new Error("Couldn't read " + file.name + ". Try a JPEG."); });
+    const k = Math.min(1, 1400 / Math.max(bmp.width, bmp.height));
+    const c = el("canvas", { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
+    c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+    return new Promise((ok, no) => c.toBlob((b) => (b ? ok(b) : no(new Error("Couldn't convert " + file.name))), "image/jpeg", 0.85));
+  }
 
   // ---------- links and friends
   async function loadLists() {
