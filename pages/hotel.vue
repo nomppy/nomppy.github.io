@@ -28,6 +28,8 @@
       <h1>hotel!</h1>
       <p>i've offered a bunch of friends to stay with me and want to avoid you all clashing</p>
       <p>so pick your nights, where you want to sleep, and i'll text you</p>
+      <p>i live right by <a href="https://maps.app.goo.gl/DZQESP4pCcMapLEj7">ashby bart station</a></p>
+      <iframe class="map" title="Map with a pin on Ashby BART station" src="https://www.google.com/maps?q=Ashby+BART+Station,+Berkeley,+CA&amp;z=15&amp;output=embed" loading="lazy"></iframe>
     </header>
 
     <section v-if="state === 'ready'" aria-label="Ask to stay">
@@ -189,6 +191,15 @@ async function send() {
 .intro {
   text-align: center;
   margin-bottom: 1.5em;
+}
+
+.map {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: 14em;
+  margin: 0.7em 0 0.3em;
+  border: 2.5px solid #111;
 }
 
 h2 {
