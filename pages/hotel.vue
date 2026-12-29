@@ -19,7 +19,6 @@
 
       <form id="ask" @submit.prevent="send">
         <p><label>hi, it's <input v-model="name" required maxlength="80" autocomplete="name" placeholder="your name"></label></p>
-        <p><input v-model="contact" required maxlength="200" placeholder="phone, email, whatever" aria-label="your phone, email or whatever"></p>
         <fieldset>
           <legend>i want to sleep on</legend>
           <label v-for="s in spots" :key="s.id" class="spot" :class="{ taken: s.taken }">
@@ -73,7 +72,6 @@ const first = ref('')
 const last = ref('')
 const chosen = ref([]) // every spot they ticked
 const name = ref('')
-const contact = ref('')
 const note = ref('')
 const website = ref('')
 const message = ref('')
@@ -156,7 +154,7 @@ async function send() {
     const res = await fetch('/hotel-api/requests', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, contact: contact.value, note: note.value, website: website.value }),
+      body: JSON.stringify({ first: first.value, last: last.value, spots: chosen.value, name: name.value, note: note.value, website: website.value }),
     })
     const out = await res.json()
     if (!res.ok) throw new Error(out.error)

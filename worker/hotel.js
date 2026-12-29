@@ -43,15 +43,6 @@ async function ensureTables(env) {
     ),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_away (id TEXT PRIMARY KEY, first_night TEXT NOT NULL, last_night TEXT NOT NULL)"),
   ]);
-  // Added after the first version of the table.
-  const { results } = await env.DB.prepare("PRAGMA table_info(hotel_stays)").all();
-  if (!results.some((c) => c.name === "contact")) {
-    try {
-      await env.DB.prepare("ALTER TABLE hotel_stays ADD COLUMN contact TEXT NOT NULL DEFAULT ''").run();
-    } catch (e) {
-      if (!/duplicate column/i.test(String(e))) throw e; // another request just added it
-    }
-  }
   tablesReady = true;
 }
 
@@ -153,10 +144,8 @@ export async function handleHotel(request, env, ctx) {
     // Hidden from people, so only bots fill it in. Look successful to them.
     if (b?.website) return json({ ok: true }, 201);
     const name = String(b?.name ?? "").trim().slice(0, 80);
-    const contact = String(b?.contact ?? "").trim().slice(0, 200);
     const note = String(b?.note ?? "").trim().slice(0, 1000);
     if (!name) return json({ error: "add your name" }, 400);
-    if (!contact) return json({ error: "add a way to reach you" }, 400);
     const spots = readSpots(b.spots);
     if (!spots.length) return json({ error: "pick a spot" }, 400);
     const bad = rangeError(b.first, b.last);
@@ -172,14 +161,13 @@ export async function handleHotel(request, env, ctx) {
       return json({ error: "i have too many requests right now, text me instead" }, 429);
     }
     await env.DB.prepare(
-      "INSERT INTO hotel_stays (id, name, contact, note, spot, first_night, last_night, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+      "INSERT INTO hotel_stays (id, name, note, spot, first_night, last_night, status, created_at) VALUES (?, ?, ?, ?, ?, ?, 'pending', ?)",
     )
-      .bind(crypto.randomUUID(), name, contact, note, spots.join(","), b.first, b.last, Date.now())
+      .bind(crypto.randomUUID(), name, note, spots.join(","), b.first, b.last, Date.now())
       .run();
     const lines = [
       `${name} wants to stay from ${b.first} to ${b.last} (last night).`,
       `Spots: ${SPOTS.filter((s) => spots.includes(s.id)).map((s) => s.name).join(", ")}`,
-      `Contact: ${contact}`,
       note && `Note: ${note}`,
       `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
     ];

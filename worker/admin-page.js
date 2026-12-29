@@ -447,7 +447,7 @@ export const PAGE = /* html */ `<!doctype html>
   function stayCard(s, h) {
     const spotName = (id) => h.spots.find((x) => x.id === id)?.name || id;
     const card = el("div", { className: "card" }, el("strong", { textContent: s.name }));
-    if (s.contact) card.append(el("span", { className: "note", textContent: s.contact }));
+    if (s.contact) card.append(el("span", { className: "note", textContent: s.contact })); // only on requests from when the form asked for it
     card.append(el("span", { textContent: nightsText(s) }));
     if (s.note) card.append(el("span", { className: "note", textContent: s.note }));
     const others = h.stays.filter((o) => o.id !== s.id && o.approved && overlap(o, s));
