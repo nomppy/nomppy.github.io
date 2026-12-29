@@ -56,7 +56,7 @@
                   v-else type="button" :disabled="!d.open" :class="{ sel: picked(d.date) }"
                   :aria-pressed="picked(d.date)" :aria-label="`${nice(d.date)}, ${d.label}`"
                   @click="pick(d.date)"
-                >{{ d.n }}<small>{{ d.label }}</small></button>
+                ><span class="n">{{ d.n }}</span><small>{{ d.label }}</small></button>
               </template>
             </div>
           </div>
@@ -267,20 +267,21 @@ button, input, textarea {
     flex-direction: column;
     justify-content: flex-start;
     align-items: flex-start;
-    min-height: 3.1em;
+    min-height: 3.4em;
     cursor: pointer;
     background: transparent;
 
     &:active { transform: none; }
     &:not(.sel):not(:disabled):hover { color: var(--link-hover-color); text-decoration: underline; }
-    &:disabled { cursor: default; text-decoration: line-through; }
+    &:disabled { cursor: default; }
+    &:disabled .n { text-decoration: line-through; }
   }
 
   small {
     display: block;
     font-family: var(--serif-font-stack);
     font-size: 0.68em;
-    white-space: nowrap;
+    line-height: 1.1;
   }
 
   .sel { background: #111; color: #ff9d2e; }
