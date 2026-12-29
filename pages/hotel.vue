@@ -4,7 +4,7 @@
       <h1>crash at my place!</h1>
       <p>i've offered a bunch of friends to stay with me and want to make planning easier</p>
       <p>so pick your nights, where you want to sleep, and i'll text you</p>
-      <p>i live right by <a href="https://maps.app.goo.gl/DZQESP4pCcMapLEj7">ashby bart station</a></p>
+      <p>i live in berkeley, right by <a href="https://maps.app.goo.gl/DZQESP4pCcMapLEj7">ashby bart station</a></p>
       <iframe class="map" title="Map with a pin on Ashby BART station" src="https://www.google.com/maps?q=Ashby+BART+Station,+Berkeley,+CA&amp;z=15&amp;output=embed" loading="lazy"></iframe>
     </header>
 
