@@ -1,7 +1,8 @@
 // /hotel: friends ask to stay, Kenneth approves on the Hotel tab in /admin.
-//   GET  /hotel-api/calendar   away nights and taken spots, without names
+//   GET  /hotel-api/calendar   spots per night and taken spots, without names
 //   POST /hotel-api/requests   ask for a spot; holds nothing until approved
-// Both are public. Dates are YYYY-MM-DD strings and always name
+//   GET  /hotel-api/stays/<secret>.ics   approved stays, for calendar apps
+// The first two are public. Dates are YYYY-MM-DD strings and always name
 // nights: a stay from first_night to last_night includes both.
 // The spot column holds one or more spot ids, joined by commas: everything the
 // friend ticked while pending, then what Kenneth gave them once approved.
@@ -13,11 +14,14 @@ export const SPOTS = [
   { id: "hammock", name: "Hammock", about: "a hammock (sleeping bag available)" },
 ];
 // Kenneth sleeps in one of the spots when he's home, so guests get the other
-// two, whichever they pick. When he's away they get all three.
+// two, whichever they pick. Nights he sets differently in /admin are in the
+// hotel_nights table, as the total for guests: 3 when he's away, 0 for not
+// open.
 const HOME_SPOTS = 2;
 const MAX_NIGHTS = 60;
 const MAX_PENDING = 100;
 const ALERT_KEY = "hotel-alert"; // { to, error }: where alerts go, and why the last one failed
+const FEED_KEY = "hotel-feed"; // the secret part of the calendar feed address
 const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
 const json = (data, status = 200) =>
@@ -41,7 +45,7 @@ async function ensureTables(env) {
     env.DB.prepare(
       "CREATE TABLE IF NOT EXISTS hotel_stays (id TEXT PRIMARY KEY, name TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', spot TEXT NOT NULL, first_night TEXT NOT NULL, last_night TEXT NOT NULL, status TEXT NOT NULL, created_at INTEGER NOT NULL)",
     ),
-    env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_away (id TEXT PRIMARY KEY, first_night TEXT NOT NULL, last_night TEXT NOT NULL)"),
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS hotel_nights (night TEXT PRIMARY KEY, spots INTEGER NOT NULL, away INTEGER NOT NULL DEFAULT 0)"),
   ]);
   tablesReady = true;
 }
@@ -73,16 +77,20 @@ function readSpots(input) {
 
 const overlaps = (a, b) => a.first_night <= b.last_night && b.first_night <= a.last_night;
 
+function eachNight(first, last) {
+  const out = [];
+  for (let t = Date.parse(first); t <= Date.parse(last); t += 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+}
+
+// Spots given to approved guests on a night.
+const usedOn = (d, stays) =>
+  stays.filter((s) => s.status === "approved" && s.first_night <= d && d <= s.last_night).reduce((n, s) => n + spotsOf(s).length, 0);
+
 // Would giving this stay `count` more spots go over the limit on any night?
-function isFull(stay, stays, away, count = 1) {
-  const others = stays.filter((o) => o.id !== stay.id && o.status === "approved" && overlaps(o, stay));
-  for (let t = Date.parse(stay.first_night); t <= Date.parse(stay.last_night); t += 86_400_000) {
-    const d = new Date(t).toISOString().slice(0, 10);
-    const night = { first_night: d, last_night: d };
-    const limit = away.some((a) => overlaps(a, night)) ? SPOTS.length : HOME_SPOTS;
-    if (others.filter((o) => overlaps(o, night)).reduce((n, o) => n + spotsOf(o).length, 0) + count > limit) return true;
-  }
-  return false;
+function isFull(stay, stays, limits, count = 1) {
+  const others = stays.filter((o) => o.id !== stay.id);
+  return eachNight(stay.first_night, stay.last_night).some((d) => usedOn(d, others) + count > (limits[d] ?? HOME_SPOTS));
 }
 
 // --- email alerts
@@ -113,13 +121,56 @@ async function sendAlert(env, subject, text) {
 
 // --- what friends use
 
+// --- calendar feed: approved stays as all-day events that don't show as busy.
+// It has guests' names, so the address holds a secret and only /admin shows it.
+
+async function feedUrl(env) {
+  let secret = (await kvGet(env, FEED_KEY))?.value;
+  if (!secret) await kvPut(env, FEED_KEY, (secret = crypto.randomUUID().replaceAll("-", "")));
+  return `${env.SITE_URL}/hotel-api/stays/${secret}.ics`;
+}
+
+const icsText = (s) => s.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
+// Calendar files allow 75 bytes per line; a longer one continues after a space.
+function icsFold(line) {
+  const size = (s) => new TextEncoder().encode(s).length;
+  const out = [""];
+  for (const c of line) {
+    if (size(out.at(-1) + c) > 74) out.push(" ");
+    out[out.length - 1] += c;
+  }
+  return out.join("\r\n");
+}
+
+function icsFeed(stays) {
+  const day = (d) => d.replaceAll("-", "");
+  const events = stays.flatMap((r) => [
+    "BEGIN:VEVENT",
+    `UID:${r.id}@sunken.fyi`,
+    `DTSTAMP:${new Date(r.created_at).toISOString().replace(/[-:]|\.\d+/g, "")}`,
+    `DTSTART;VALUE=DATE:${day(r.first_night)}`,
+    // The end day is not part of the event, so this covers the last night.
+    `DTEND;VALUE=DATE:${day(new Date(Date.parse(r.last_night) + 86_400_000).toISOString().slice(0, 10))}`,
+    `SUMMARY:${icsText(`${r.name} staying over`)}`,
+    `DESCRIPTION:${icsText([SPOTS.filter((s) => spotsOf(r).includes(s.id)).map((s) => s.name).join(", "), r.note].filter(Boolean).join("\n"))}`,
+    "TRANSP:TRANSPARENT",
+    "END:VEVENT",
+  ]);
+  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//sunken.fyi//hotel//EN", "X-WR-CALNAME:crash at my place", ...events, "END:VCALENDAR"];
+  return lines.map(icsFold).join("\r\n") + "\r\n";
+}
+
 async function upcoming(env) {
   const from = today();
-  const [stays, away] = await env.DB.batch([
+  const [stays, nights] = await env.DB.batch([
     env.DB.prepare("SELECT * FROM hotel_stays WHERE last_night >= ? ORDER BY first_night, created_at").bind(from),
-    env.DB.prepare("SELECT * FROM hotel_away WHERE last_night >= ? ORDER BY first_night").bind(from),
+    env.DB.prepare("SELECT * FROM hotel_nights WHERE night >= ?").bind(from),
   ]);
-  return { stays: stays.results, away: away.results };
+  return {
+    stays: stays.results,
+    limits: Object.fromEntries(nights.results.map((r) => [r.night, r.spots])),
+    away: nights.results.filter((r) => r.away).map((r) => r.night),
+  };
 }
 
 export async function handleHotel(request, env, ctx) {
@@ -129,14 +180,21 @@ export async function handleHotel(request, env, ctx) {
   const route = `${request.method} ${pathname.replace(/\/$/, "")}`;
 
   if (route === "GET /hotel-api/calendar") {
-    const { stays, away } = await upcoming(env);
+    const { stays, limits, away } = await upcoming(env);
     return json({
       today: today(),
       spots: SPOTS,
       homeSpots: HOME_SPOTS,
-      away: away.map((r) => ({ first: r.first_night, last: r.last_night })),
+      limits,
+      away,
       stays: stays.map((r) => ({ spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved" })),
     });
+  }
+
+  const feed = route.match(/^GET \/hotel-api\/stays\/([0-9a-f]{32})\.ics$/);
+  if (feed && feed[1] === (await kvGet(env, FEED_KEY))?.value) {
+    const { results } = await env.DB.prepare("SELECT * FROM hotel_stays WHERE status = 'approved' ORDER BY first_night").all();
+    return new Response(icsFeed(results), { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-store" } });
   }
 
   if (route === "POST /hotel-api/requests") {
@@ -151,9 +209,9 @@ export async function handleHotel(request, env, ctx) {
     const bad = rangeError(b.first, b.last);
     if (bad) return json({ error: bad }, 400);
     if (b.first < today()) return json({ error: "Those nights are in the past." }, 400);
-    const { stays, away } = await upcoming(env);
+    const { stays, limits } = await upcoming(env);
     const want = { first_night: b.first, last_night: b.last };
-    if (isFull(want, stays, away)) return json({ error: "one of those nights just filled up, pick other nights" }, 409);
+    if (isFull(want, stays, limits)) return json({ error: "one of those nights just filled up, pick other nights" }, 409);
     if (stays.some((r) => r.status === "approved" && overlaps(r, want) && spotsOf(r).some((id) => spots.includes(id)))) {
       return json({ error: "someone just took one of those spots, pick again" }, 409);
     }
@@ -181,15 +239,18 @@ export async function handleHotel(request, env, ctx) {
 // --- the Hotel tab in /admin. admin.js has already checked the password.
 
 async function adminView(env) {
-  const { stays, away } = await upcoming(env);
+  const { stays, limits, away } = await upcoming(env);
   return {
     today: today(),
     spots: SPOTS,
     alert: (await kvGet(env, ALERT_KEY))?.value ?? { to: "", error: null },
-    away: away.map((r) => ({ id: r.id, first: r.first_night, last: r.last_night })),
+    feed: await feedUrl(env),
+    homeSpots: HOME_SPOTS,
+    limits,
+    away,
     stays: stays.map((r) => ({
       id: r.id, name: r.name, contact: r.contact, note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
-      full: isFull(r, stays, away),
+      full: isFull(r, stays, limits),
     })),
   };
 }
@@ -200,14 +261,25 @@ export async function handleHotelAdmin(route, request, env) {
 
   if (route === "GET /admin-api/hotel") return json(await adminView(env));
 
-  if (route === "POST /admin-api/hotel/away") {
+  // Marks every night of a range open or not open. Approved stays are never
+  // touched. Away nights are open with every spot, since Kenneth isn't in one.
+  if (route === "PUT /admin-api/hotel/nights") {
     const b = await body(request);
     const bad = rangeError(b?.first, b?.last, { max: 366 });
     if (bad) return json({ error: bad }, 400);
-    await env.DB.prepare("INSERT INTO hotel_away (id, first_night, last_night) VALUES (?, ?, ?)")
-      .bind(crypto.randomUUID(), b.first, b.last)
-      .run();
-    return json(await adminView(env), 201);
+    if (typeof b.open !== "boolean") return json({ error: "Pick open or not open." }, 400);
+    const away = b.open && b.away === true;
+    if (b.open && !away) {
+      await env.DB.prepare("DELETE FROM hotel_nights WHERE night BETWEEN ? AND ?").bind(b.first, b.last).run();
+    } else {
+      await env.DB.prepare(
+        `INSERT INTO hotel_nights (night, spots, away) SELECT value, ?, ? FROM json_each(?) WHERE true
+         ON CONFLICT(night) DO UPDATE SET spots = excluded.spots, away = excluded.away`,
+      )
+        .bind(away ? SPOTS.length : 0, away ? 1 : 0, JSON.stringify(eachNight(b.first, b.last)))
+        .run();
+    }
+    return json(await adminView(env));
   }
 
   if (route === "PUT /admin-api/hotel/alert") {
@@ -218,18 +290,17 @@ export async function handleHotelAdmin(route, request, env) {
     return json(await adminView(env));
   }
 
-  const m = route.match(/^(POST|DELETE) \/admin-api\/hotel\/(away|stays)\/([0-9a-f-]{36})(\/approve)?$/);
-  if (m?.[1] === "DELETE" && !m[4]) {
-    const table = m[2] === "away" ? "hotel_away" : "hotel_stays";
-    await env.DB.prepare(`DELETE FROM ${table} WHERE id = ?`).bind(m[3]).run();
+  const m = route.match(/^(POST|DELETE) \/admin-api\/hotel\/stays\/([0-9a-f-]{36})(\/approve)?$/);
+  if (m?.[1] === "DELETE" && !m[3]) {
+    await env.DB.prepare("DELETE FROM hotel_stays WHERE id = ?").bind(m[2]).run();
     return json(await adminView(env));
   }
-  if (m?.[1] === "POST" && m[2] === "stays" && m[4]) {
+  if (m?.[1] === "POST" && m[3]) {
     const spots = readSpots((await body(request))?.spots);
     if (!spots.length) return json({ error: "Tick which spot to give them first." }, 400);
-    const { stays, away } = await upcoming(env);
-    const stay = stays.find((r) => r.id === m[3]);
-    if (stay && isFull(stay, stays, away, spots.length)) return json({ error: "Can't approve: that is more spots than you have open on one of those nights." }, 409);
+    const { stays, limits } = await upcoming(env);
+    const stay = stays.find((r) => r.id === m[2]);
+    if (stay && isFull(stay, stays, limits, spots.length)) return json({ error: "Can't approve: that is more spots than you have open on one of those nights." }, 409);
     // One statement, so two quick approvals can't both take the same spot.
     const clash = spots.map(() => "instr(',' || o.spot || ',', ',' || ? || ',') > 0").join(" OR ");
     const { meta } = await env.DB.prepare(
@@ -237,7 +308,7 @@ export async function handleHotelAdmin(route, request, env) {
          AND NOT EXISTS (SELECT 1 FROM hotel_stays o WHERE o.id != hotel_stays.id AND o.status = 'approved' AND (${clash})
            AND o.first_night <= hotel_stays.last_night AND hotel_stays.first_night <= o.last_night)`,
     )
-      .bind(spots.join(","), m[3], ...spots)
+      .bind(spots.join(","), m[2], ...spots)
       .run();
     if (!meta.changes) return json({ error: "Can't approve: that spot is taken or the request is gone." }, 409);
     return json(await adminView(env));

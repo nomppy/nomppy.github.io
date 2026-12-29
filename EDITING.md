@@ -17,8 +17,9 @@ password your photo Shortcut uses (`UPLOAD_KEY`). The tabs:
   as a background" on it in the Photos tab. On a photo, the text sits on
   frosted glass tinted with the photo's own colour.
 - **Hotel**: approve or decline requests to stay at `sunken.fyi/hotel`, set
-  where alerts about new requests are emailed, and mark the nights you're away (3 spots instead of 2). Anyone can see that
-  page, without names. The
+  where alerts about new requests are emailed, mark nights open or
+  not open (or open while you're away), and copy the private address that puts
+  approved stays on your calendar. Anyone can see the page, without names. The
   sleeping spots are the `SPOTS` list in `worker/hotel.js`.
 - **Feeds**: see what Letterboxd, Goodreads, Spotify and Substack last
   returned, refresh now, or reconnect Spotify.

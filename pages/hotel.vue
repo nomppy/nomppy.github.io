@@ -44,9 +44,9 @@
                 <span v-if="!d || d.past" class="gone">{{ d?.n }}</span>
                 <button
                   v-else type="button" :disabled="!d.open" :class="{ sel: picked(d.date) }"
-                  :aria-pressed="picked(d.date)" :aria-label="`${nice(d.date)}, ${d.open ? d.open + ' open' : 'full'}`"
+                  :aria-pressed="picked(d.date)" :aria-label="`${nice(d.date)}, ${d.label}`"
                   @click="pick(d.date)"
-                >{{ d.n }}<small>{{ d.open ? d.open + ' open' : 'full' }}</small></button>
+                >{{ d.n }}<small>{{ d.label }}</small></button>
               </template>
             </div>
           </div>
@@ -66,7 +66,7 @@ import { useSeoMeta } from '#imports'
 useSeoMeta({ title: 'Hotel', description: 'come stay with me' })
 
 const state = ref('loading')
-const cal = ref({ today: '2026-01-01', spots: [], homeSpots: 2, away: [], stays: [] })
+const cal = ref({ today: '2026-01-01', spots: [], homeSpots: 2, limits: {}, away: [], stays: [] })
 const shown = ref(2) // months on screen
 const first = ref('')
 const last = ref('')
@@ -101,11 +101,12 @@ const dots = (d) => d.replaceAll('-', '.')
 const nice = (d) =>
   new Date(d + 'T00:00:00Z').toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }).toLowerCase()
 
-const isAway = (d) => cal.value.away.some((r) => overlaps(r, d, d))
-// Kenneth needs one of the spots himself on nights he's home.
+// Guest spots on a night, unless Kenneth set it differently in /admin.
+const limit = (d) => cal.value.limits[d] ?? cal.value.homeSpots
+const isAway = (d) => cal.value.away.includes(d)
 const open = (d) => {
   const used = cal.value.stays.filter((s) => s.approved && overlaps(s, d, d)).reduce((n, s) => n + s.spots.length, 0)
-  return Math.max(0, (isAway(d) ? cal.value.spots.length : cal.value.homeSpots) - used)
+  return Math.max(0, limit(d) - used)
 }
 
 const months = computed(() => {
@@ -115,7 +116,7 @@ const months = computed(() => {
     const end = new Date(Date.UTC(y, m + i, 0)).toISOString().slice(0, 10)
     const cells = Array(start.getUTCDay()).fill(null)
     for (const date of eachNight(start.toISOString().slice(0, 10), end)) {
-      cells.push({ n: +date.slice(8), date, past: date < cal.value.today, open: open(date) })
+      cells.push({ n: +date.slice(8), date, past: date < cal.value.today, open: open(date), label: open(date) ? 'open' : 'not open' })
     }
     // Skip the weeks that are already over.
     while (cells.slice(0, 7).every((c) => !c || c.past)) cells.splice(0, 7)

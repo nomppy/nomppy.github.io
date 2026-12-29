@@ -97,6 +97,18 @@ export const PAGE = /* html */ `<!doctype html>
   /* hotel */
   .stays { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 1rem; }
   .stays .note { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .hmonths { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1.2rem; }
+  .hmonths h3 { margin: 0 0 .3rem; font-size: 1rem; }
+  .hcal { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+  .hcal span { text-align: center; font-size: .8rem; color: var(--muted); }
+  .hcal button { min-height: 3.6rem; padding: .15rem 0; border: 2px solid var(--line); border-radius: 4px; background: var(--panel); color: var(--text); line-height: 1.15; font-size: .9rem; white-space: normal; }
+  .hcal small { display: block; font-size: .7rem; font-weight: 400; }
+  .hcal .s3 { background: #cfe8d2; } .hcal .s0 { background: #d6d3cd; color: #55504a; }
+  .hcal .guest { font-weight: 700; }
+  .hcal button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+  .hset label { white-space: normal; flex: 1 1 16rem; min-width: 0; }
+  .hset { position: sticky; bottom: .5rem; margin-top: 1rem; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+  .stays .card { overflow-wrap: anywhere; }
   .stays .clash { color: var(--danger); font-weight: 600; }
 
   #lock { margin-top: 2rem; display: grid; gap: .75rem; max-width: 22rem; }
@@ -241,14 +253,18 @@ export const PAGE = /* html */ `<!doctype html>
       <div class="stays" id="hotel-requests"></div>
       <h2>confirmed</h2>
       <div class="stays" id="hotel-confirmed"></div>
-      <h2>when you're away</h2>
-      <p class="hint">Friends can still stay. These nights have 3 spots instead of 2, and the page says you will give them some instructions.</p>
-      <ul class="rows" id="hotel-away"></ul>
-      <form class="toolbar" id="add-away">
-        <div><label for="away-first">First night away</label><input id="away-first" type="date" required></div>
-        <div><label for="away-last">Last night away</label><input id="away-last" type="date" required></div>
-        <button type="submit">Mark away</button>
-      </form>
+      <h2>open nights</h2>
+      <p class="hint">Tap a night, or the first and last night, then choose. This never changes a stay you approved. A night also stops being open by itself once its spots are taken.</p>
+      <div class="hmonths" id="hotel-cal"></div>
+      <button type="button" class="ghost" id="hotel-more" style="margin-top:.8rem">Later months</button>
+      <div class="toolbar hset" id="hotel-set" hidden>
+        <strong class="grow" id="hotel-range"></strong>
+        <button type="button" data-open="yes">Open</button>
+        <button type="button" data-open="no">Not open</button>
+        <label class="bgcheck"><input type="checkbox" id="hotel-away">I'm away (opens my spot too, and says I'll give instructions)</label>
+        <button type="button" class="ghost" id="hotel-unpick">Clear selection</button>
+      </div>
+      <p class="status" id="nights-status" role="status"></p>
       <h2>email alerts</h2>
       <p class="hint">Get an email for each new request. Leave it empty for no alerts.</p>
       <form class="toolbar" id="hotel-alert">
@@ -256,6 +272,13 @@ export const PAGE = /* html */ `<!doctype html>
         <button type="submit">Save and send a test</button>
       </form>
       <p class="status" id="alert-status" role="status"></p>
+      <h2>your calendar</h2>
+      <p class="hint">Approved stays, as all-day events that don't show you as busy. In Google Calendar, add this under Other calendars, From URL. Keep the address private, it has your guests' names.</p>
+      <div class="toolbar">
+        <div class="grow"><label for="hotel-feed">Calendar address</label><input id="hotel-feed" type="text" readonly></div>
+        <button type="button" id="hotel-feed-copy">Copy</button>
+      </div>
+      <p class="status" id="feed-status" role="status"></p>
     </section>
 
     <button id="signout" class="quiet" type="button" style="margin-top:3rem">Sign out on this device</button>
@@ -438,6 +461,8 @@ export const PAGE = /* html */ `<!doctype html>
   const nightsText = (r) => (r.first === r.last ? "Night of " + niceDay(r.first) : "Nights of " + niceDay(r.first) + " to " + niceDay(r.last));
   const overlap = (a, b) => a.first <= b.last && b.first <= a.last;
 
+  const hotel = { data: null, months: 3, first: "", last: "" }; // the spots calendar: months shown and nights picked
+
   async function hotelCall(method, path, body, done) {
     try { renderHotel(await api(method, "/admin-api/hotel" + path, body)); status("hotel-status", done || "", "ok"); return true; }
     catch (e) { fail("hotel-status")(e); return false; }
@@ -463,7 +488,7 @@ export const PAGE = /* html */ `<!doctype html>
       }
     }
     for (const o of others) card.append(el("span", { className: "clash", textContent: "Overlaps " + o.name + " (" + o.spots.map(spotName).join(", ") + ")" }));
-    if (h.away.some((a) => overlap(a, s))) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send instructions" }));
+    if (h.away.some((d) => d >= s.first && d <= s.last)) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send instructions" }));
     if (s.full && !s.approved) card.append(el("span", { className: "clash", textContent: "At least one of these nights is full" }));
     const foot = el("div", {});
     if (!s.approved) {
@@ -484,14 +509,11 @@ export const PAGE = /* html */ `<!doctype html>
       const list = h.stays.filter((s) => s.approved === approved);
       $(id).replaceChildren(...(list.length ? list.map((s) => stayCard(s, h)) : [el("p", { className: "hint", textContent: none })]));
     }
-    $("hotel-away").replaceChildren(...h.away.map((a) => {
-      const del = el("button", { className: "quiet", type: "button", textContent: "Delete" });
-      del.addEventListener("click", () => hotelCall("DELETE", "/away/" + a.id, undefined, "Marked home on those nights."));
-      return el("li", {}, el("span", { className: "key", textContent: "Away" }), el("span", { className: "val", style: "white-space:normal", textContent: nightsText(a) }), del);
-    }));
+    hotel.data = h;
+    $("hotel-feed").value = h.feed;
+    renderNights();
     if (document.activeElement !== $("alert-to")) $("alert-to").value = h.alert.to;
     if (h.alert.error) status("alert-status", "The last alert failed. " + h.alert.error, "error");
-    $("away-first").min = $("away-last").min = h.today;
   }
   $("hotel-alert").addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -503,10 +525,57 @@ export const PAGE = /* html */ `<!doctype html>
       renderHotel(h);
     } catch (err) { fail("alert-status")(err); }
   });
-  $("add-away").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    if (await hotelCall("POST", "/away", { first: $("away-first").value, last: $("away-last").value }, "Marked away.")) $("add-away").reset();
+
+  $("hotel-feed-copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("hotel-feed").value); status("feed-status", "Copied.", "ok"); }
+    catch { $("hotel-feed").select(); status("feed-status", "Press Cmd+C to copy."); }
   });
+
+  // The spots calendar: pick nights, then mark them open or not open.
+  function renderNights() {
+    const h = hotel.data, [y, m] = h.today.split("-").map(Number);
+    const months = [];
+    for (let i = 0; i < hotel.months; i++) {
+      const start = new Date(Date.UTC(y, m - 1 + i, 1)), days = new Date(Date.UTC(y, m + i, 0)).getUTCDate();
+      const grid = el("div", { className: "hcal" }, ...[..."SMTWTFS"].map((d) => el("span", { textContent: d })));
+      for (let b = 0; b < start.getUTCDay(); b++) grid.append(el("span"));
+      for (let n = 1; n <= days; n++) {
+        const d = start.toISOString().slice(0, 8) + String(n).padStart(2, "0");
+        if (d < h.today) { grid.append(el("span", { textContent: n })); continue; }
+        const limit = h.limits[d] ?? h.homeSpots;
+        const here = h.stays.filter((s) => s.approved && s.first <= d && d <= s.last), guests = here.map((s) => s.name);
+        const open = Math.max(0, limit - here.reduce((t, s) => t + s.spots.length, 0)), away = h.away.includes(d);
+        const label = open ? "open" : "not open";
+        const cell = el("button", { type: "button", className: !open ? "s0" : away ? "s3" : "" }, String(n), el("small", { textContent: label }));
+        if (away) cell.append(el("small", { textContent: "away" }));
+        if (guests.length) cell.append(el("small", { className: "guest", textContent: guests.length + (guests.length > 1 ? " guests" : " guest"), title: guests.join(", ") }));
+        cell.setAttribute("aria-label", niceDay(d) + ", " + label + (away ? ", you are away" : "") + (guests.length ? ", staying: " + guests.join(", ") : ""));
+        cell.setAttribute("aria-pressed", String(!!hotel.first && d >= hotel.first && d <= hotel.last));
+        cell.addEventListener("click", () => {
+          if (hotel.first && hotel.first === hotel.last && d > hotel.first) hotel.last = d;
+          else hotel.first = hotel.last = d;
+          status("nights-status", "");
+          renderNights();
+        });
+        grid.append(cell);
+      }
+      months.push(el("div", {}, el("h3", { textContent: start.toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" }) }), grid));
+    }
+    $("hotel-cal").replaceChildren(...months);
+    $("hotel-more").hidden = hotel.months >= 12;
+    $("hotel-set").hidden = !hotel.first;
+    $("hotel-range").textContent = hotel.first ? nightsText(hotel) : "";
+  }
+  $("hotel-more").addEventListener("click", () => { hotel.months += 3; renderNights(); });
+  $("hotel-unpick").addEventListener("click", () => { hotel.first = hotel.last = ""; renderNights(); });
+  document.querySelectorAll("#hotel-set [data-open]").forEach((b) => b.addEventListener("click", async () => {
+    try {
+      const h = await api("PUT", "/admin-api/hotel/nights", { first: hotel.first, last: hotel.last, open: b.dataset.open === "yes", away: $("hotel-away").checked });
+      status("nights-status", nightsText(hotel) + ": " + b.textContent.toLowerCase() + ".", "ok");
+      hotel.first = hotel.last = ""; $("hotel-away").checked = false;
+      renderHotel(h);
+    } catch (e) { fail("nights-status")(e); }
+  }));
 
   // ---------- links and friends
   async function loadLists() {
