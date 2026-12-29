@@ -242,7 +242,7 @@ export const PAGE = /* html */ `<!doctype html>
       <h2>confirmed</h2>
       <div class="stays" id="hotel-confirmed"></div>
       <h2>when you're away</h2>
-      <p class="hint">Friends can still stay. These nights have 3 spots instead of 2, and the page says you will give them the code and instructions.</p>
+      <p class="hint">Friends can still stay. These nights have 3 spots instead of 2, and the page says you will give them some instructions.</p>
       <ul class="rows" id="hotel-away"></ul>
       <form class="toolbar" id="add-away">
         <div><label for="away-first">First night away</label><input id="away-first" type="date" required></div>
@@ -444,7 +444,7 @@ export const PAGE = /* html */ `<!doctype html>
     const others = h.stays.filter((o) => o.id !== s.id && o.approved && overlap(o, s));
     const sameSpot = others.some((o) => o.spot === s.spot), away = h.away.some((a) => overlap(a, s));
     for (const o of others) card.append(el("span", { className: "clash", textContent: "Overlaps " + o.name + (o.spot === s.spot ? " in the same spot" : " in a different spot") }));
-    if (away) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send the code and instructions" }));
+    if (away) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send instructions" }));
     if (s.full) card.append(el("span", { className: "clash", textContent: "At least one of these nights is full" }));
     const foot = el("div", {});
     if (!s.approved) {

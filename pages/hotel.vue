@@ -34,7 +34,7 @@
       <p class="stamp" role="status">{{ first ? `${dots(first)} > ${dots(leave)}` : 'tap your first and last night' }}</p>
       <template v-if="first">
         <p>that's {{ count }} night{{ count > 1 ? 's' : '' }}, you'd get here {{ nice(first) }} and leave {{ nice(leave) }}.</p>
-        <p v-if="away">i'm away for {{ away === count ? (count > 1 ? 'those nights' : 'that night') : 'some of those nights' }}, but you're still welcome to stay! i'll give you the code and some instructions.</p>
+        <p v-if="away">i'm away for {{ away === count ? (count > 1 ? 'those nights' : 'that night') : 'some of those nights' }}, but you're still welcome to stay! i'll give you some instructions.</p>
         <p v-if="spots.every((s) => s.taken)">no one spot is free for that whole stretch though, try fewer nights.</p>
         <p v-if="shared">heads up, someone else is staying then too.</p>
       </template>
