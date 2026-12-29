@@ -25,7 +25,7 @@
     </section>
 
     <header class="center-container intro">
-      <h1>hotel!</h1>
+      <h1>crash at my place!</h1>
       <p>i've offered a bunch of friends to stay with me and want to avoid you all clashing</p>
       <p>so pick your nights, where you want to sleep, and i'll text you</p>
       <p>i live right by <a href="https://maps.app.goo.gl/DZQESP4pCcMapLEj7">ashby bart station</a></p>
