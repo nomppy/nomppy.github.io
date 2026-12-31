@@ -278,7 +278,7 @@ export const PAGE = /* html */ `<!doctype html>
       </form>
       <p class="status" id="alert-status" role="status"></p>
       <h2>calendar invites</h2>
-      <p class="hint">The location and description on invites you send. They never show on the public page.</p>
+      <p class="hint">The location and description on invites you send. They never show on the public page. If the description links to a Google doc, each approved stay also gets a link to share that doc.</p>
       <form class="toolbar" id="hotel-invite">
         <div class="grow"><label for="invite-address">Address</label><input id="invite-address" type="text" maxlength="200" autocomplete="street-address"></div>
         <div class="grow"><label for="invite-details">Description, such as a link to your doc</label><input id="invite-details" type="text" maxlength="1000"></div>
@@ -501,10 +501,11 @@ export const PAGE = /* html */ `<!doctype html>
     const foot = el("div", {});
     if (!s.approved) {
       const yes = el("button", { type: "button", textContent: "Approve", disabled: s.full || boxes.every((b) => b.disabled) });
-      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved" + (s.share ? "" : ", and those nights are now not open") + ". Text " + s.name + " to confirm" + (s.invite ? ", or send the calendar invite from the card below." : ".")));
+      yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved" + (s.share ? "" : ", and those nights are now not open") + ". Text " + s.name + " to confirm" + (s.invite ? ", or send the calendar invite" + (s.shareDoc ? " and share the doc" : "") + " from the card below." : ".")));
       foot.append(yes);
     }
     if (s.approved && s.invite) foot.append(el("a", { href: s.invite, target: "_blank", rel: "noopener", textContent: "Send calendar invite" }));
+    if (s.approved && s.shareDoc) foot.append(el("a", { href: s.shareDoc, target: "_blank", rel: "noopener", textContent: "Share the doc" }));
     const no = el("button", { type: "button", className: "quiet", textContent: s.approved ? "Cancel stay" : "Decline" });
     no.addEventListener("click", () => {
       if (confirm((s.approved ? "Cancel the stay of " : "Decline the request from ") + s.name + "? This deletes it.")) hotelCall("DELETE", "/stays/" + s.id, undefined, "Removed. Text " + s.name + " to say so.");

@@ -169,6 +169,14 @@ function inviteUrl(r, { address, details }) {
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
+// Opens the share box of the Google doc linked in the invite description, with
+// the friend filled in as a viewer. Nothing is shared until Kenneth sends it.
+function shareUrl(r, { details }) {
+  const doc = details.match(/https:\/\/docs\.google\.com\/(?:document|spreadsheets|presentation)\/d\/[\w-]+/);
+  if (!r.email || !doc) return "";
+  return `${doc[0]}/edit?${new URLSearchParams({ usp: "sharing_eip", userstoinvite: r.email, role: "reader", actionButton: "1" })}`;
+}
+
 async function upcoming(env) {
   const from = today();
   const [stays, nights] = await env.DB.batch([
@@ -236,13 +244,16 @@ export async function handleHotel(request, env, ctx) {
     )
       .bind(crypto.randomUUID(), name, note, spots.join(","), b.first, b.last, Date.now(), email, b.share === true ? 1 : 0)
       .run();
+    const invite = await getInvite(env);
+    const guest = { ...want, name, email };
     const lines = [
       `${name} wants to stay from ${b.first} to ${b.last} (last night).`,
       `Spots: ${SPOTS.filter((s) => spots.includes(s.id)).map((s) => s.name).join(", ")}`,
       `Open to someone else crashing too: ${b.share === true ? "yes" : "no, so approving closes those nights"}`,
       note && `Note: ${note}`,
       `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
-      `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email }, await getInvite(env))}`,
+      `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl(guest, invite)}`,
+      shareUrl(guest, invite) && `Then open this and press Send to give them access to your doc: ${shareUrl(guest, invite)}`,
     ];
     ctx.waitUntil(sendAlert(env, `${name.replace(/\s+/g, " ")} wants to stay`, lines.filter(Boolean).join("\n\n")));
     return json({ ok: true }, 201);
@@ -265,7 +276,7 @@ async function adminView(env) {
     limits,
     away,
     stays: stays.map((r) => ({
-      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r, invite), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r, invite), shareDoc: shareUrl(r, invite), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
       full: isFull(r, stays, limits),
     })),
   };
