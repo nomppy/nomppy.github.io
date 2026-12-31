@@ -110,6 +110,8 @@ export const PAGE = /* html */ `<!doctype html>
   .sthumbs img { display: block; width: 6.5rem; height: 6.5rem; object-fit: cover; }
   .hset { position: sticky; bottom: .5rem; margin-top: 1rem; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
   .stays .card { overflow-wrap: anywhere; }
+  .stays .foot { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; }
+  .stays .foot .quiet { padding-left: 0; }
   .stays .clash { color: var(--danger); font-weight: 600; }
 
   #lock { margin-top: 2rem; display: grid; gap: .75rem; max-width: 22rem; }
@@ -498,7 +500,7 @@ export const PAGE = /* html */ `<!doctype html>
     for (const o of others) card.append(el("span", { className: "clash", textContent: "Overlaps " + o.name + " (" + o.spots.map(spotName).join(", ") + ")" }));
     if (h.away.some((d) => d >= s.first && d <= s.last)) card.append(el("span", { className: "clash", textContent: "You are away on some of these nights: send instructions" }));
     if (s.full && !s.approved) card.append(el("span", { className: "clash", textContent: "At least one of these nights is full" }));
-    const foot = el("div", {});
+    const foot = el("div", { className: "foot" });
     if (!s.approved) {
       const yes = el("button", { type: "button", textContent: "Approve", disabled: s.full || boxes.every((b) => b.disabled) });
       yes.addEventListener("click", () => hotelCall("POST", "/stays/" + s.id + "/approve", { spots: boxes.filter((b) => b.checked).map((b) => b.value) }, "Approved" + (s.share ? "" : ", and those nights are now not open") + ". Text " + s.name + " to confirm" + (s.invite ? ", or send the calendar invite" + (s.shareDoc ? " and share the doc" : "") + " from the card below." : ".")));
