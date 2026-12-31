@@ -277,6 +277,13 @@ export const PAGE = /* html */ `<!doctype html>
         <button type="submit">Save and send a test</button>
       </form>
       <p class="status" id="alert-status" role="status"></p>
+      <h2>calendar invites</h2>
+      <p class="hint">The location on invites you send. It never shows on the public page.</p>
+      <form class="toolbar" id="hotel-address">
+        <div class="grow"><label for="invite-address">Address</label><input id="invite-address" type="text" maxlength="200" autocomplete="street-address"></div>
+        <button type="submit">Save</button>
+      </form>
+      <p class="status" id="address-status" role="status"></p>
       <h2>your calendar</h2>
       <p class="hint">Approved stays, as all-day events that don't show you as busy. Stays with an email are left out, because sending their invite adds them. In Google Calendar, add this under Other calendars, From URL. Keep the address private, it has your guests' names.</p>
       <div class="toolbar">
@@ -519,6 +526,7 @@ export const PAGE = /* html */ `<!doctype html>
     }
     hotel.data = h;
     $("hotel-feed").value = h.feed;
+    if (document.activeElement !== $("invite-address")) $("invite-address").value = h.address;
     renderNights();
     renderSpotPhotos(h);
     if (document.activeElement !== $("alert-to")) $("alert-to").value = h.alert.to;
@@ -535,6 +543,11 @@ export const PAGE = /* html */ `<!doctype html>
     } catch (err) { fail("alert-status")(err); }
   });
 
+  $("hotel-address").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try { renderHotel(await api("PUT", "/admin-api/hotel/address", { address: $("invite-address").value })); status("address-status", "Saved.", "ok"); }
+    catch (err) { fail("address-status")(err); }
+  });
   $("hotel-feed-copy").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("hotel-feed").value); status("feed-status", "Copied.", "ok"); }
     catch { $("hotel-feed").select(); status("feed-status", "Press Cmd+C to copy."); }

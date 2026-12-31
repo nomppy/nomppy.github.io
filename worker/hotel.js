@@ -26,6 +26,7 @@ const ALERT_KEY = "hotel-alert"; // { to, error }: where alerts go, and why the 
 const PHOTOS_KEY = "hotel-photos"; // { spot id: [photo ids] }; the files are in R2 under hotel/
 const MAX_PHOTOS = 6; // per spot
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
+const ADDRESS_KEY = "hotel-address"; // location on invites. Set in /admin, because this code is public.
 const FEED_KEY = "hotel-feed"; // the secret part of the calendar feed address
 const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
@@ -144,17 +145,20 @@ async function spotsWithPhotos(env) {
   return SPOTS.map((s) => ({ ...s, photos: photos[s.id] ?? [] }));
 }
 
+const getAddress = async (env) => (await kvGet(env, ADDRESS_KEY))?.value ?? "";
+
 // The day after a night, which is when calendars say an all-day event ends.
 const dayAfter = (d) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10);
 
 // Opens Google Calendar with the stay filled in and the friend as a guest.
 // Google emails them the invite when Kenneth saves it.
-function inviteUrl(r) {
+function inviteUrl(r, address) {
   if (!r.email) return "";
   const q = new URLSearchParams({
     action: "TEMPLATE",
-    text: `${r.name} crashing at my place`,
+    text: `${r.name} at tearoom`,
     dates: `${r.first_night}/${dayAfter(r.last_night)}`.replaceAll("-", ""),
+    location: address,
     add: r.email,
     trp: "false", // shows as free
   });
@@ -253,7 +257,8 @@ export async function handleHotel(request, env, ctx) {
     const note = String(b?.note ?? "").trim().slice(0, 1000);
     if (!name) return json({ error: "add your name" }, 400);
     const email = String(b.email ?? "").trim();
-    if (email && (email.length > 200 || !EMAIL.test(email))) return json({ error: "that email doesn't look right" }, 400);
+    if (!email) return json({ error: "add your email" }, 400);
+    if (email.length > 200 || !EMAIL.test(email)) return json({ error: "that email doesn't look right" }, 400);
     const spots = readSpots(b.spots);
     if (!spots.length) return json({ error: "pick a spot" }, 400);
     const bad = rangeError(b.first, b.last);
@@ -279,7 +284,7 @@ export async function handleHotel(request, env, ctx) {
       `Open to someone else crashing too: ${b.share === true ? "yes" : "no, so approving closes those nights"}`,
       note && `Note: ${note}`,
       `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
-      email && `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email })}`,
+      `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email }, await getAddress(env))}`,
     ];
     ctx.waitUntil(sendAlert(env, `${name.replace(/\s+/g, " ")} wants to stay`, lines.filter(Boolean).join("\n\n")));
     return json({ ok: true }, 201);
@@ -291,17 +296,19 @@ export async function handleHotel(request, env, ctx) {
 // --- the Hotel tab in /admin. admin.js has already checked the password.
 
 async function adminView(env) {
+  const address = await getAddress(env);
   const { stays, limits, away } = await upcoming(env);
   return {
     today: today(),
     spots: await spotsWithPhotos(env),
     alert: (await kvGet(env, ALERT_KEY))?.value ?? { to: "", error: null },
     feed: await feedUrl(env),
+    address,
     homeSpots: HOME_SPOTS,
     limits,
     away,
     stays: stays.map((r) => ({
-      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r, address), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
       full: isFull(r, stays, limits),
     })),
   };
@@ -331,6 +338,11 @@ export async function handleHotelAdmin(route, request, env) {
         .bind(away ? SPOTS.length : 0, away ? 1 : 0, JSON.stringify(eachNight(b.first, b.last)))
         .run();
     }
+    return json(await adminView(env));
+  }
+
+  if (route === "PUT /admin-api/hotel/address") {
+    await kvPut(env, ADDRESS_KEY, String((await body(request))?.address ?? "").trim().slice(0, 200));
     return json(await adminView(env));
   }
 

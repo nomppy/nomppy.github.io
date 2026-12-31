@@ -37,7 +37,7 @@
           <label class="spot"><input v-model="share" type="checkbox"> <span>ya, i'm open to it</span></label>
         </fieldset>
         <p><label>also, <textarea v-model="note" rows="1" maxlength="1000" placeholder="anything i should know (optional)"></textarea></label></p>
-        <p><label>send a calendar invite to <input v-model="email" type="email" maxlength="200" autocomplete="email" placeholder="your email (optional)"></label></p>
+        <p><label>send a calendar invite to <input v-model="email" type="email" required maxlength="200" autocomplete="email" placeholder="your email"></label></p>
         <input v-model="website" class="trap" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       </form>
     </section>
