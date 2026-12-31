@@ -285,13 +285,6 @@ export const PAGE = /* html */ `<!doctype html>
         <button type="submit">Save</button>
       </form>
       <p class="status" id="address-status" role="status"></p>
-      <h2>your calendar</h2>
-      <p class="hint">Approved stays, as all-day events that don't show you as busy. Stays with an email are left out, because sending their invite adds them. In Google Calendar, add this under Other calendars, From URL. Keep the address private, it has your guests' names.</p>
-      <div class="toolbar">
-        <div class="grow"><label for="hotel-feed">Calendar address</label><input id="hotel-feed" type="text" readonly></div>
-        <button type="button" id="hotel-feed-copy">Copy</button>
-      </div>
-      <p class="status" id="feed-status" role="status"></p>
     </section>
 
     <button id="signout" class="quiet" type="button" style="margin-top:3rem">Sign out on this device</button>
@@ -526,7 +519,6 @@ export const PAGE = /* html */ `<!doctype html>
       $(id).replaceChildren(...(list.length ? list.map((s) => stayCard(s, h)) : [el("p", { className: "hint", textContent: none })]));
     }
     hotel.data = h;
-    $("hotel-feed").value = h.feed;
     if (document.activeElement !== $("invite-address")) $("invite-address").value = h.address;
     if (document.activeElement !== $("invite-details")) $("invite-details").value = h.details;
     renderNights();
@@ -550,11 +542,6 @@ export const PAGE = /* html */ `<!doctype html>
     try { renderHotel(await api("PUT", "/admin-api/hotel/invite", { address: $("invite-address").value, details: $("invite-details").value })); status("address-status", "Saved.", "ok"); }
     catch (err) { fail("address-status")(err); }
   });
-  $("hotel-feed-copy").addEventListener("click", async () => {
-    try { await navigator.clipboard.writeText($("hotel-feed").value); status("feed-status", "Copied.", "ok"); }
-    catch { $("hotel-feed").select(); status("feed-status", "Press Cmd+C to copy."); }
-  });
-
   // The spots calendar: pick nights, then set them open (home or away) or not open.
   function renderNights() {
     const h = hotel.data, [y, m] = h.today.split("-").map(Number);

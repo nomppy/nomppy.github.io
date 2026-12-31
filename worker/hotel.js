@@ -2,8 +2,7 @@
 //   GET  /hotel-api/calendar   spots per night and taken spots, without names
 //   POST /hotel-api/requests   ask for a spot; holds nothing until approved
 //   GET  /hotel-api/photos/<id>.jpg      photos of the sleeping spots
-//   GET  /hotel-api/stays/<secret>.ics   approved stays, for calendar apps
-// All but the last are public. Dates are YYYY-MM-DD strings and always name
+// All are public. Dates are YYYY-MM-DD strings and always name
 // nights: a stay from first_night to last_night includes both.
 // The spot column holds one or more spot ids, joined by commas: everything the
 // friend ticked while pending, then what Kenneth gave them once approved.
@@ -29,7 +28,6 @@ const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
 // Location and description on invites. Set in /admin, because this code is public.
 const ADDRESS_KEY = "hotel-address";
 const DETAILS_KEY = "hotel-invite-details";
-const FEED_KEY = "hotel-feed"; // the secret part of the calendar feed address
 const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
 const json = (data, status = 200) =>
@@ -171,45 +169,6 @@ function inviteUrl(r, { address, details }) {
   return `https://calendar.google.com/calendar/render?${q}`;
 }
 
-// --- calendar feed: approved stays as all-day events that don't show as busy.
-// It has guests' names, so the address holds a secret and only /admin shows it.
-
-async function feedUrl(env) {
-  let secret = (await kvGet(env, FEED_KEY))?.value;
-  if (!secret) await kvPut(env, FEED_KEY, (secret = crypto.randomUUID().replaceAll("-", "")));
-  return `${env.SITE_URL}/hotel-api/stays/${secret}.ics`;
-}
-
-const icsText = (s) => s.replace(/[\\;,]/g, "\\$&").replace(/\r?\n/g, "\\n");
-// Calendar files allow 75 bytes per line; a longer one continues after a space.
-function icsFold(line) {
-  const size = (s) => new TextEncoder().encode(s).length;
-  const out = [""];
-  for (const c of line) {
-    if (size(out.at(-1) + c) > 74) out.push(" ");
-    out[out.length - 1] += c;
-  }
-  return out.join("\r\n");
-}
-
-function icsFeed(stays) {
-  const day = (d) => d.replaceAll("-", "");
-  const events = stays.flatMap((r) => [
-    "BEGIN:VEVENT",
-    `UID:${r.id}@sunken.fyi`,
-    `DTSTAMP:${new Date(r.created_at).toISOString().replace(/[-:]|\.\d+/g, "")}`,
-    `DTSTART;VALUE=DATE:${day(r.first_night)}`,
-    // The end day is not part of the event, so this covers the last night.
-    `DTEND;VALUE=DATE:${day(dayAfter(r.last_night))}`,
-    `SUMMARY:${icsText(`${r.name} staying over`)}`,
-    `DESCRIPTION:${icsText([SPOTS.filter((s) => spotsOf(r).includes(s.id)).map((s) => s.name).join(", "), r.note].filter(Boolean).join("\n"))}`,
-    "TRANSP:TRANSPARENT",
-    "END:VEVENT",
-  ]);
-  const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//sunken.fyi//hotel//EN", "X-WR-CALNAME:crash at my place", ...events, "END:VCALENDAR"];
-  return lines.map(icsFold).join("\r\n") + "\r\n";
-}
-
 async function upcoming(env) {
   const from = today();
   const [stays, nights] = await env.DB.batch([
@@ -246,13 +205,6 @@ export async function handleHotel(request, env, ctx) {
     const file = await env.PHOTOS.get(photoKey(photo[1]));
     if (!file) return json({ error: "Not found." }, 404);
     return new Response(file.body, { headers: { "content-type": "image/jpeg", "cache-control": "public, max-age=31536000, immutable" } });
-  }
-
-  const feed = route.match(/^GET \/hotel-api\/stays\/([0-9a-f]{32})\.ics$/);
-  if (feed && feed[1] === (await kvGet(env, FEED_KEY))?.value) {
-    // Stays with an email are left out: their invite already puts them on Kenneth's calendar.
-    const { results } = await env.DB.prepare("SELECT * FROM hotel_stays WHERE status = 'approved' AND email = '' ORDER BY first_night").all();
-    return new Response(icsFeed(results), { headers: { "content-type": "text/calendar; charset=utf-8", "cache-control": "no-store" } });
   }
 
   if (route === "POST /hotel-api/requests") {
@@ -308,7 +260,6 @@ async function adminView(env) {
     today: today(),
     spots: await spotsWithPhotos(env),
     alert: (await kvGet(env, ALERT_KEY))?.value ?? { to: "", error: null },
-    feed: await feedUrl(env),
     ...invite,
     homeSpots: HOME_SPOTS,
     limits,
