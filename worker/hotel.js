@@ -26,7 +26,9 @@ const ALERT_KEY = "hotel-alert"; // { to, error }: where alerts go, and why the 
 const PHOTOS_KEY = "hotel-photos"; // { spot id: [photo ids] }; the files are in R2 under hotel/
 const MAX_PHOTOS = 6; // per spot
 const EMAIL = /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/;
-const ADDRESS_KEY = "hotel-address"; // location on invites. Set in /admin, because this code is public.
+// Location and description on invites. Set in /admin, because this code is public.
+const ADDRESS_KEY = "hotel-address";
+const DETAILS_KEY = "hotel-invite-details";
 const FEED_KEY = "hotel-feed"; // the secret part of the calendar feed address
 const ALERT_FROM = { email: "hotel@sunken.fyi", name: "hotel" };
 
@@ -145,20 +147,24 @@ async function spotsWithPhotos(env) {
   return SPOTS.map((s) => ({ ...s, photos: photos[s.id] ?? [] }));
 }
 
-const getAddress = async (env) => (await kvGet(env, ADDRESS_KEY))?.value ?? "";
+const getInvite = async (env) => ({
+  address: (await kvGet(env, ADDRESS_KEY))?.value ?? "",
+  details: (await kvGet(env, DETAILS_KEY))?.value ?? "",
+});
 
 // The day after a night, which is when calendars say an all-day event ends.
 const dayAfter = (d) => new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10);
 
 // Opens Google Calendar with the stay filled in and the friend as a guest.
 // Google emails them the invite when Kenneth saves it.
-function inviteUrl(r, address) {
+function inviteUrl(r, { address, details }) {
   if (!r.email) return "";
   const q = new URLSearchParams({
     action: "TEMPLATE",
     text: `${r.name} at tearoom`,
     dates: `${r.first_night}/${dayAfter(r.last_night)}`.replaceAll("-", ""),
     location: address,
+    details,
     add: r.email,
     trp: "false", // shows as free
   });
@@ -284,7 +290,7 @@ export async function handleHotel(request, env, ctx) {
       `Open to someone else crashing too: ${b.share === true ? "yes" : "no, so approving closes those nights"}`,
       note && `Note: ${note}`,
       `Approve or decline: ${env.SITE_URL}/admin (Hotel tab)`,
-      `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email }, await getAddress(env))}`,
+      `Once you approve, open this and press Save to send ${email} a calendar invite: ${inviteUrl({ ...want, name, email }, await getInvite(env))}`,
     ];
     ctx.waitUntil(sendAlert(env, `${name.replace(/\s+/g, " ")} wants to stay`, lines.filter(Boolean).join("\n\n")));
     return json({ ok: true }, 201);
@@ -296,19 +302,19 @@ export async function handleHotel(request, env, ctx) {
 // --- the Hotel tab in /admin. admin.js has already checked the password.
 
 async function adminView(env) {
-  const address = await getAddress(env);
+  const invite = await getInvite(env);
   const { stays, limits, away } = await upcoming(env);
   return {
     today: today(),
     spots: await spotsWithPhotos(env),
     alert: (await kvGet(env, ALERT_KEY))?.value ?? { to: "", error: null },
     feed: await feedUrl(env),
-    address,
+    ...invite,
     homeSpots: HOME_SPOTS,
     limits,
     away,
     stays: stays.map((r) => ({
-      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r, address), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
+      id: r.id, name: r.name, contact: r.contact, email: r.email, share: !!r.share, invite: inviteUrl(r, invite), note: r.note, spots: spotsOf(r), first: r.first_night, last: r.last_night, approved: r.status === "approved",
       full: isFull(r, stays, limits),
     })),
   };
@@ -341,8 +347,11 @@ export async function handleHotelAdmin(route, request, env) {
     return json(await adminView(env));
   }
 
-  if (route === "PUT /admin-api/hotel/address") {
-    await kvPut(env, ADDRESS_KEY, String((await body(request))?.address ?? "").trim().slice(0, 200));
+  if (route === "PUT /admin-api/hotel/invite") {
+    const b = await body(request);
+    if (typeof b?.address !== "string" || typeof b?.details !== "string") return json({ error: "Couldn't read that change. Reload the page and try again." }, 400);
+    await kvPut(env, ADDRESS_KEY, b.address.trim().slice(0, 200));
+    await kvPut(env, DETAILS_KEY, b.details.trim().slice(0, 1000));
     return json(await adminView(env));
   }
 

@@ -278,9 +278,10 @@ export const PAGE = /* html */ `<!doctype html>
       </form>
       <p class="status" id="alert-status" role="status"></p>
       <h2>calendar invites</h2>
-      <p class="hint">The location on invites you send. It never shows on the public page.</p>
-      <form class="toolbar" id="hotel-address">
+      <p class="hint">The location and description on invites you send. They never show on the public page.</p>
+      <form class="toolbar" id="hotel-invite">
         <div class="grow"><label for="invite-address">Address</label><input id="invite-address" type="text" maxlength="200" autocomplete="street-address"></div>
+        <div class="grow"><label for="invite-details">Description, such as a link to your doc</label><input id="invite-details" type="text" maxlength="1000"></div>
         <button type="submit">Save</button>
       </form>
       <p class="status" id="address-status" role="status"></p>
@@ -527,6 +528,7 @@ export const PAGE = /* html */ `<!doctype html>
     hotel.data = h;
     $("hotel-feed").value = h.feed;
     if (document.activeElement !== $("invite-address")) $("invite-address").value = h.address;
+    if (document.activeElement !== $("invite-details")) $("invite-details").value = h.details;
     renderNights();
     renderSpotPhotos(h);
     if (document.activeElement !== $("alert-to")) $("alert-to").value = h.alert.to;
@@ -543,9 +545,9 @@ export const PAGE = /* html */ `<!doctype html>
     } catch (err) { fail("alert-status")(err); }
   });
 
-  $("hotel-address").addEventListener("submit", async (e) => {
+  $("hotel-invite").addEventListener("submit", async (e) => {
     e.preventDefault();
-    try { renderHotel(await api("PUT", "/admin-api/hotel/address", { address: $("invite-address").value })); status("address-status", "Saved.", "ok"); }
+    try { renderHotel(await api("PUT", "/admin-api/hotel/invite", { address: $("invite-address").value, details: $("invite-details").value })); status("address-status", "Saved.", "ok"); }
     catch (err) { fail("address-status")(err); }
   });
   $("hotel-feed-copy").addEventListener("click", async () => {
