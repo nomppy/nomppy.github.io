@@ -161,7 +161,7 @@ function inviteUrl(r, { address, details }) {
   if (!r.email) return "";
   const q = new URLSearchParams({
     action: "TEMPLATE",
-    text: `${r.name} at tearoom`,
+    text: `${r.name} @ bathhouse`,
     dates: `${r.first_night}/${dayAfter(r.last_night)}`.replaceAll("-", ""),
     location: address,
     details,
